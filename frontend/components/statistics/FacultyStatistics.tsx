@@ -7,6 +7,7 @@ export default function FacultyStatistics() {
     <FacultiesStatistics
       title="Статистика факультета"
       summaryLabel="Сводка по факультету:"
+      level="faculty"
     />
   );
 }

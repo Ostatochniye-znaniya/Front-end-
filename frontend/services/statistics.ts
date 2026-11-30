@@ -6,23 +6,39 @@ export interface StatisticsSemesterOption {
   isSpring: boolean;
 }
 
-export interface DepartmentStatistics {
-  id: number;
-  name: string;
-  profilesCount: number;
-  coursesCount: number;
-  magistracyCount: number;
-  groupNorm: number;
-  groupFact: number;
-  classNorm: number;
-  classFact: number;
+export interface StatisticsCounts {
+  groupCount: number;
+  expectedReports: number;
+  submittedReports: number;
   eReportDone: number;
-  eReportRemarks: number;
   pReportDone: number;
+  eReportRemarks: number;
   pReportRemarks: number;
 }
 
-export interface FacultyStatistics {
+export type ReportStatus = 'done' | 'remarks' | 'pending';
+
+export interface GroupStatistics extends StatisticsCounts {
+  id: number;
+  groupNumber: string;
+  eReportStatus: ReportStatus;
+  pReportStatus: ReportStatus;
+}
+
+export interface StudyProgramStatistics extends StatisticsCounts {
+  id: number;
+  name: string;
+  code: string;
+  groups: GroupStatistics[];
+}
+
+export interface DepartmentStatistics extends StatisticsCounts {
+  id: number;
+  name: string;
+  studyPrograms: StudyProgramStatistics[];
+}
+
+export interface FacultyStatistics extends StatisticsCounts {
   id: number;
   code: string;
   name: string;
@@ -38,30 +54,6 @@ export interface StatisticsSummary {
   faculties: FacultyStatistics[];
 }
 
-export interface DisciplineGroupStatistics {
-  groupNumber: string;
-  course: number;
-  teacher: string;
-  eReportStatus: 'done' | 'remarks' | 'pending';
-  pReportStatus: 'done' | 'remarks' | 'pending';
-  allPassed: boolean;
-}
-
-export interface DisciplineStatistics {
-  id: number;
-  title: string;
-  course: number;
-  semester: string;
-  profilesCount: number;
-  groupFact: number;
-  classNorm: number;
-  classFact: number;
-  eReportDone: number;
-  eReportRemarks: number;
-  pReportDone: number;
-  pReportRemarks: number;
-  groups: DisciplineGroupStatistics[];
-}
 
 export interface DepartmentStatisticsDetails {
   departmentId: number;
@@ -69,7 +61,7 @@ export interface DepartmentStatisticsDetails {
   facultyCode: string | null;
   semesterId: number;
   requiresPaperReports: boolean;
-  disciplines: DisciplineStatistics[];
+  studyPrograms: StudyProgramStatistics[];
 }
 
 async function getJson<T>(path: string): Promise<T> {
