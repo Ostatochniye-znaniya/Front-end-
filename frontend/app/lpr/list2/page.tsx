@@ -13,6 +13,7 @@ import {
   updateGroupsTesting,
   type GroupsTestingResponse,
   type StudentListFormationPeriod,
+  type TestingHistoryImportResult,
 } from "@/services/groupsTesting";
 import {
   changeTestingSelection,
@@ -21,6 +22,7 @@ import {
   type TestingSelection,
 } from "@/services/groupTestingSelection";
 import { useEffect, useMemo, useState } from "react";
+import TestingHistoryImportModal from "./TestingHistoryImportModal";
 import styles from "./page.module.css";
 
 export default function LprRecommendedGroupsPage() {
@@ -34,6 +36,7 @@ export default function LprRecommendedGroupsPage() {
   const [periodSelection, setPeriodSelection] = useState<StudentListFormationPeriod | null>(null);
   const [facultyId, setFacultyId] = useState("");
   const [directionCode, setDirectionCode] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,11 +73,11 @@ export default function LprRecommendedGroupsPage() {
     }
   };
 
-  const handleRefresh = async () => {
+  const handleRefresh = async (afterImport?: TestingHistoryImportResult) => {
     if (busy || (changedCount > 0 && !needsReload)) return;
     setAction("refresh");
     setError(null);
-    setNotice(null);
+    setNotice(afterImport ? `История загружена. Добавлено: ${afterImport.added}. Уже учтено: ${afterImport.skipped}.` : null);
     try {
       setData(await getGroupsTesting());
       setSelection({});
@@ -146,12 +149,23 @@ export default function LprRecommendedGroupsPage() {
     [data, facultyId, directionCode],
   );
 
+  const header = <>
+    <div className={`p-block-header ${styles.pageHeader}`}>
+      <h1 className="text-bold">Формирование списка рекомендуемых групп</h1>
+      <Button color="btn-blue" title="Загрузить предыдущие тестирования"
+        disabled={busy || changedCount > 0} onClick={() => setHistoryOpen(true)} />
+    </div>
+    {historyOpen && <TestingHistoryImportModal onClose={() => setHistoryOpen(false)} onImported={result => {
+      setHistoryOpen(false);
+      void handleRefresh(result);
+    }} />}
+    {notice && <div className="p-block-with-padding" role="status"><MiniAlert type="success" text={notice} /></div>}
+  </>;
+
   if (isLoading || !data) {
     return (
       <div className="main-container">
-        <div className="p-block-header">
-          <h1 className="text-bold">Формирование списка рекомендуемых групп</h1>
-        </div>
+        {header}
         {error && <div className="p-block-with-padding" role="alert"><MiniAlert type="error" text={error} /></div>}
         {isLoading ? <div className="p-block-with-padding text" role="status">Загрузка плана тестирований...</div> : <div className={`p-block-with-padding ${styles.start}`}>
           <p className="text">Выполните автоматический подбор групп на текущий и два следующих семестра.</p>
@@ -171,12 +185,9 @@ export default function LprRecommendedGroupsPage() {
 
   return (
     <div className="main-container" aria-busy={busy}>
-      <div className="p-block-header">
-        <h1 className="text-bold">Формирование списка рекомендуемых групп</h1>
-      </div>
+      {header}
 
       {error && <div className="p-block-with-padding" role="alert"><MiniAlert type="error" text={error} /></div>}
-      {notice && <div className="p-block-with-padding" role="status"><MiniAlert type="success" text={notice} /></div>}
       {data.requiresRecalculation && <div className="p-block-with-padding" role="status">
         <MiniAlert type="info" text="История тестирований изменилась. Выполните пересчёт плана." />
         <Button title={action === "auto" ? "Пересчёт..." : "Пересчитать назначения"} color="btn-blue"
