@@ -207,6 +207,18 @@ async function readError(response: Response, fallback: string): Promise<Error> {
   return new Error(`${fallback} (HTTP ${response.status})`);
 }
 
+export const testingHistoryTemplateUrl = `${API_BASE_URL}/groupsTesting/history/template`;
+
+export type TestingHistoryImportResult = { added: number; skipped: number };
+
+export async function importTestingHistory(file: File): Promise<TestingHistoryImportResult> {
+  const body = new FormData();
+  body.set("file", file);
+  const response = await fetch(`${API_BASE_URL}/groupsTesting/history`, { method: "POST", body });
+  if (!response.ok) throw await readError(response, "Не удалось загрузить историю тестирований");
+  return await response.json() as TestingHistoryImportResult;
+}
+
 export async function getGroupsTesting(
   filters: GroupsTestingFilters = {},
   signal?: AbortSignal,
