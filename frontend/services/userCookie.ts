@@ -64,6 +64,7 @@ export interface UserCookieData {
   status?: string;           // Статус (например 'Активен')
   faculty_id?: number | null;
   faculty?: string;          // Название факультета / института
+  department_id?: number | null;
 }
 
 /**
@@ -402,6 +403,7 @@ export function formatUserCookieData(userData: UserMeResponse | any): UserCookie
     status: userData.status,
     faculty_id: userData.faculty_id,
     faculty: userData.faculty,
+    department_id: userData.department_id ?? null,
   };
 }
 

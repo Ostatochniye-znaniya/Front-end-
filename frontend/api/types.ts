@@ -67,6 +67,7 @@ export interface UserMeResponse {
     status?: string;
     faculty_id?: number | null;
     faculty?: string;
+    department_id?: number | null;
     external_role?: string;
     type_?: string;
     name?: string;
