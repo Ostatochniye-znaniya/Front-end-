@@ -199,7 +199,7 @@ export default function LprRecommendedGroupsPage() {
           Автоматические назначения доступны для просмотра.
           Для остальных групп возможность выбора определяется планом.
           Назначайте тестирование на текущий семестр и, по желанию, на следующие.
-          На каждый семестр можно выбрать не более одной группы каждого профиля.
+          На каждый семестр можно выбрать одну группу с каждого курса профиля.
           Сохраните ручной выбор, чтобы система пересчитала доступность следующих семестров.
         </p>
         <div className={`${styles.filters} ${styles.filtersWithPeriod}`}>
@@ -231,7 +231,9 @@ export default function LprRecommendedGroupsPage() {
 
       <div className="p-block-with-padding">
         {programs.length === 0 ? (
-          <p className="text">Нет групп для выбранных фильтров</p>
+          <p className="text">{data.studyPrograms.length === 0
+            ? "Нет групп, подходящих для тестирования. Проверьте форму и уровень обучения в справочнике групп."
+            : "Нет групп для выбранных фильтров"}</p>
         ) : (
           <GroupsTestingTable programs={programs} semesters={data.semesters} currentSemesterId={data.currentSemesterId}
             renderPlanningCell={(program, group, semester) => {
@@ -241,7 +243,7 @@ export default function LprRecommendedGroupsPage() {
               const occupiedElsewhere = occupiedGroup !== null && occupiedGroup !== group.groupId;
               const reason = !cell.editable
                 ? cell.restrictionReason ?? "Изменение недоступно"
-                : occupiedElsewhere ? "На этот семестр уже выбрана другая группа профиля" : null;
+                : occupiedElsewhere ? "На этот семестр уже выбрана другая группа этого курса и профиля" : null;
               return (
                 <td className={styles.statusCell} title={reason ?? undefined}>
                   {cell.editable ? (

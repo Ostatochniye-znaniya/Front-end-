@@ -1,8 +1,7 @@
 import { DocumentApiError } from "./documents";
-import { parseGroupsTestingResponse, type GroupsTestingResponse } from "./groupsTesting";
+import { parseGroupsTestingResponse, planningCohortKey, type GroupsTestingResponse, type PlanningCohort } from "./groupsTesting";
 
-export interface HodProfileChoice {
-  studyProgramId: number;
+export interface HodProfileChoice extends PlanningCohort {
   recommendedGroupId: number | null;
   selectedGroupId: number | null;
   reviewed: boolean;
@@ -19,10 +18,13 @@ export interface HodGroupsResponse {
   choices: HodProfileChoice[];
 }
 
-export interface HodDecision {
-  studyProgramId: number;
+export interface HodDecision extends PlanningCohort {
   selectedGroupId: number | null;
   reason: string;
+}
+
+export function requiresHodReason(recommendedGroupId: number | null | undefined, selectedGroupId: number | null): boolean {
+  return typeof recommendedGroupId === "number" && selectedGroupId !== recommendedGroupId;
 }
 
 async function request(path: string, init?: RequestInit): Promise<HodGroupsResponse> {
@@ -40,10 +42,13 @@ async function request(path: string, init?: RequestInit): Promise<HodGroupsRespo
   if (!data || !isId(data.departmentId) || typeof data.departmentName !== "string" || !Array.isArray(data.choices))
     throw new Error("Сервер вернул некорректную таблицу выбора групп");
   const plan = data.plan === null ? null : parseGroupsTestingResponse(data.plan);
-  const ids = new Set<number>();
+  const ids = new Set<string>();
   for (const choice of data.choices) {
-    const program = plan?.studyPrograms.find(p => p.studyProgramId === choice?.studyProgramId);
-    if (!choice || !program || ids.has(choice.studyProgramId)
+    if (!choice || !isId(choice.studyProgramId) || !isId(choice.course))
+      throw new Error("Сервер вернул некорректный профиль или курс");
+    const key = planningCohortKey(choice);
+    const program = plan?.studyPrograms.find(p => planningCohortKey(p) === key);
+    if (!program || ids.has(key)
       || !(choice.recommendedGroupId === null || program.groups.some(g => g.groupId === choice.recommendedGroupId))
       || !(choice.selectedGroupId === null || program.groups.some(g => g.groupId === choice.selectedGroupId))
       || typeof choice.reviewed !== "boolean" || typeof choice.editable !== "boolean"
@@ -52,7 +57,7 @@ async function request(path: string, init?: RequestInit): Promise<HodGroupsRespo
       || !Array.isArray(choice.eligibleGroupIds)
       || choice.eligibleGroupIds.some((id: unknown) => !isId(id) || !program.groups.some(g => g.groupId === id)))
       throw new Error("Сервер вернул некорректные ограничения выбора групп");
-    ids.add(choice.studyProgramId);
+    ids.add(key);
   }
   if (ids.size !== (plan?.studyPrograms.length ?? 0)) throw new Error("Отсутствуют решения по профилям");
   return { ...data, plan };
