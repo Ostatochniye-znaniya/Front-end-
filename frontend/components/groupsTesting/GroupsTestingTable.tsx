@@ -3,7 +3,6 @@
 import { Fragment, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import TestingHistoryHeader, { historySemesterLabel } from "./TestingHistory";
-import { getGroupCourse } from "@/services/groupCourse";
 import type { TestingGroup, TestingSemester, TestingStudyProgram } from "@/services/groupsTesting";
 import styles from "@/app/lpr/list2/page.module.css";
 
@@ -36,7 +35,8 @@ export default function GroupsTestingTable({ programs, semesters, currentSemeste
     (a.facultyName ?? "").localeCompare(b.facultyName ?? "", "ru")
     || (a.facultyId ?? 0) - (b.facultyId ?? 0)
     || (a.cypherOfTheDirection ?? "").localeCompare(b.cypherOfTheDirection ?? "")
-    || a.studyProgramName.localeCompare(b.studyProgramName, "ru"));
+    || a.studyProgramName.localeCompare(b.studyProgramName, "ru")
+    || a.studyProgramId - b.studyProgramId || a.course - b.course);
   const directions = new Map<string, TestingStudyProgram[]>();
   for (const program of orderedPrograms) {
     const key = `${program.facultyId ?? "none"}:${program.cypherOfTheDirection ?? "none"}`;
@@ -75,13 +75,14 @@ export default function GroupsTestingTable({ programs, semesters, currentSemeste
                 <span>{directionPrograms[0].facultyName ?? "Факультет не указан"}</span>
               </th>
             </tr>
-            {directionPrograms.flatMap(program => program.groups.map((group, groupIndex) => (
+            {directionPrograms.flatMap((program, programIndex) => program.groups.map((group, groupIndex) => (
               <tr key={group.groupId}>
-                {groupIndex === 0 && (
-                  <td rowSpan={program.groups.length} className={styles.groupingCell}>{program.studyProgramName}</td>
+                {groupIndex === 0 && directionPrograms[programIndex - 1]?.studyProgramId !== program.studyProgramId && (
+                  <td rowSpan={directionPrograms.filter(p => p.studyProgramId === program.studyProgramId)
+                    .reduce((count, p) => count + p.groups.length, 0)} className={styles.groupingCell}>{program.studyProgramName}</td>
                 )}
                 <td>{group.groupNumber}{group.isActive === false && <small className={styles.automaticLabel}>В архиве</small>}</td>
-                <td>{currentSemester ? getGroupCourse(group.groupNumber, currentSemester) ?? "—" : "—"}</td>
+                <td>{group.course}</td>
                 <td className={styles.historyCell}>
                   <div className={styles.historyViewport}>
                     <div className={`${styles.historyStrip} ${styles.historyValues}`}>

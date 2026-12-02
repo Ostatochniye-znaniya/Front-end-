@@ -40,6 +40,7 @@ export interface ParticipationDecision {
 
 export interface TestingStudyProgram {
   studyProgramId: number;
+  course: number;
   studyProgramName: string;
   cypherOfTheDirection: string | null;
   facultyId: number | null;
@@ -47,6 +48,9 @@ export interface TestingStudyProgram {
   groups: TestingGroup[];
   participationDecision?: ParticipationDecision | null;
 }
+
+export type PlanningCohort = Pick<TestingStudyProgram, "studyProgramId" | "course">;
+export const planningCohortKey = ({ studyProgramId, course }: PlanningCohort): string => `${studyProgramId}:${course}`;
 
 export interface GroupsTestingResponse {
   currentSemesterId: number;
@@ -133,19 +137,21 @@ export function parseGroupsTestingResponse(value: unknown): GroupsTestingRespons
   if (current.length !== 1 || current[0].id !== value.currentSemesterId
     || futureIds.size !== 2 || pastIds.size !== 8) return invalidResponse();
 
-  const programIds = new Set<number>();
+  const cohorts = new Set<string>();
   const groupIds = new Set<number>();
 
   for (const program of value.studyPrograms) {
     if (!isObject(program) || !isId(program.studyProgramId)
-      || programIds.has(program.studyProgramId)
+      || !isId(program.course)
       || typeof program.studyProgramName !== "string"
       || !isNullableString(program.cypherOfTheDirection)
       || !(program.facultyId === null || isId(program.facultyId))
       || !isNullableString(program.facultyName) || !Array.isArray(program.groups)) {
       return invalidResponse();
     }
-    programIds.add(program.studyProgramId);
+    const key = planningCohortKey({ studyProgramId: program.studyProgramId, course: program.course });
+    if (cohorts.has(key)) return invalidResponse();
+    cohorts.add(key);
     const decision = program.participationDecision;
     if (decision !== undefined && decision !== null && (!isObject(decision)
       || !(decision.recommendedGroupId === null || isId(decision.recommendedGroupId))
@@ -157,7 +163,7 @@ export function parseGroupsTestingResponse(value: unknown): GroupsTestingRespons
       if (!isObject(group) || !isId(group.groupId) || groupIds.has(group.groupId)
         || typeof group.groupNumber !== "string"
         || !(group.isActive === undefined || typeof group.isActive === "boolean")
-        || !(group.course === null || isId(group.course))
+        || group.course !== program.course
         || !Array.isArray(group.testingHistory) || !Array.isArray(group.plannedTestings)) {
         return invalidResponse();
       }
