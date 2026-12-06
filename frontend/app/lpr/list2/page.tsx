@@ -232,7 +232,7 @@ export default function LprRecommendedGroupsPage() {
       <div className="p-block-with-padding">
         {programs.length === 0 ? (
           <p className="text">{data.studyPrograms.length === 0
-            ? "Нет групп, подходящих для тестирования. Проверьте форму и уровень обучения в справочнике групп."
+            ? "Нет групп, подходящих для тестирования. Проверьте уровень образования в справочнике групп."
             : "Нет групп для выбранных фильтров"}</p>
         ) : (
           <GroupsTestingTable programs={programs} semesters={data.semesters} currentSemesterId={data.currentSemesterId}
