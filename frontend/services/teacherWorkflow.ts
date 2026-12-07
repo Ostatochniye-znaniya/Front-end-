@@ -11,6 +11,9 @@ export interface TeacherTesting {
   scheduledPair: number | null;
   selectionPeriodStart: string | null;
   selectionPeriodEnd: string | null;
+  /** Рекомендация зав. кафедрой: дата и пара заданы либо вместе, либо никак. */
+  recommendedDate: string | null;
+  recommendedPair: number | null;
   isInPerson: boolean | null;
   room: string | null;
   lmsUrl: string | null;
@@ -111,8 +114,11 @@ export function getTeacherTestings(signal?: AbortSignal): Promise<TeacherTesting
   return requestJson("/GetTestings", "Не удалось загрузить назначения", { signal });
 }
 
-export function getTeacherStageDeadlines(signal?: AbortSignal): Promise<TeacherStageDeadlines | null> {
-  return requestJson("/GetStageDeadlines", "Не удалось загрузить сроки этапов", { signal });
+export async function getTeacherStageDeadlines(signal?: AbortSignal): Promise<TeacherStageDeadlines | null> {
+  const response = await fetch(`${API_BASE_URL}/GetStageDeadlines`, { signal });
+  if (!response.ok) throw await readError(response, "Не удалось загрузить сроки этапов");
+  const text = await response.text();
+  return text.trim() ? JSON.parse(text) as TeacherStageDeadlines | null : null;
 }
 
 export function saveTestingDelivery(
