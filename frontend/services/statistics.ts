@@ -6,6 +6,17 @@ export interface StatisticsSemesterOption {
   isSpring: boolean;
 }
 
+export interface ReportSubmissionProgress {
+  semesters: StatisticsSemesterOption[];
+  currentSemesterId: number | null;
+  currentSemesterLabel: string;
+  semesterId: number | null;
+  semesterLabel: string | null;
+  expectedReports: number;
+  submittedReports: number;
+  signedReports: number;
+}
+
 export interface DepartmentStatistics {
   id: number;
   name: string;
@@ -72,8 +83,8 @@ export interface DepartmentStatisticsDetails {
   disciplines: DisciplineStatistics[];
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, { cache: 'no-store' });
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, { cache: 'no-store', signal });
   if (!response.ok) {
     let detail = '';
     try {
@@ -99,6 +110,13 @@ function query(params: Record<string, string | number | null | undefined>): stri
 
 export async function getStatisticsFilters(): Promise<{ semesters: StatisticsSemesterOption[] }> {
   return getJson('/Statistics/GetFilters');
+}
+
+export async function getReportSubmissionProgress(
+  semesterId?: number,
+  signal?: AbortSignal,
+): Promise<ReportSubmissionProgress> {
+  return getJson(`/Statistics/GetReportProgress${query({ semesterId })}`, signal);
 }
 
 export async function getStatisticsSummary(params: {

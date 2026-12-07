@@ -8,6 +8,7 @@ import Dropdown from "@/components/dropdown/Dropdown";
 import Modal from "@/components/modal/Modal";
 import SegmentedToggle from "@/components/toggle/SegmentedToggle";
 import { DocumentApiError, type FilterOption } from "@/services/documents";
+import { getReportSubmissionProgress, type ReportSubmissionProgress } from "@/services/statistics";
 import {
   createAnalyticalReport, downloadAnalyticalReport, downloadLprReport, getAnalyticalReportFilters,
   getAnalyticalReports, getLprReportFile, getLprReportFilters, getLprReports, reviewLprReport,
@@ -43,6 +44,9 @@ export default function LprReportPage() {
   const [options, setOptions] = useState<LprReportFilterOptions | null>(null);
   const [summaryOptions, setSummaryOptions] = useState<AnalyticalReportFilterOptions | null>(null);
   const [summaryItems, setSummaryItems] = useState<AnalyticalReport[]>([]);
+  const [reportProgress, setReportProgress] = useState<ReportSubmissionProgress | null>(null);
+  const [progressLoadedQuery, setProgressLoadedQuery] = useState("");
+  const [progressError, setProgressError] = useState("");
   const [summarySemester, setSummarySemester] = useState("");
   const [summarySearch, setSummarySearch] = useState("");
   const [summaryLoadedQuery, setSummaryLoadedQuery] = useState("");
@@ -104,13 +108,40 @@ export default function LprReportPage() {
   }, [faculty, department, year, status, reload]);
 
   useEffect(() => {
+    if (activeSection !== "summary") return;
+    const controller = new AbortController();
+    const queryKey = JSON.stringify([activeSection, summarySemester, reload]);
+    void getReportSubmissionProgress(
+      summarySemester ? Number(summarySemester) : undefined,
+      controller.signal,
+    ).then(result => {
+      if (!controller.signal.aborted) {
+        setReportProgress(result);
+        setProgressError("");
+      }
+    }).catch(reason => {
+      if (!controller.signal.aborted)
+        setProgressError(reason instanceof Error ? reason.message : "Не удалось загрузить прогресс отчётов");
+    }).finally(() => {
+      if (!controller.signal.aborted) setProgressLoadedQuery(queryKey);
+    });
+    return () => controller.abort();
+  }, [activeSection, summarySemester, reload]);
+
+  useEffect(() => {
     const controller = new AbortController();
     void getAnalyticalReportFilters(controller.signal)
       .then(result => {
         if (!controller.signal.aborted) {
           setSummaryOptions(result);
           setSummaryFilterError("");
-          setSummarySemester(current => result.semesters.some(option => option.value === current) ? current : "");
+          const currentSemesterId = result.currentSemesterId?.toString();
+          const defaultSemester = result.semesters.some(option => option.value === currentSemesterId)
+            ? currentSemesterId!
+            : result.semesters[0]?.value ?? "";
+          setSummarySemester(current => result.semesters.some(option => option.value === current)
+            ? current
+            : defaultSemester);
         }
       })
       .catch(reason => {
@@ -243,6 +274,16 @@ export default function LprReportPage() {
       .includes(summarySearch.trim().toLocaleLowerCase("ru-RU")));
   const summaryQueryKey = JSON.stringify([summarySemester, reload]);
   const summaryLoading = summaryLoadedQuery !== summaryQueryKey;
+  const progressQueryKey = JSON.stringify([activeSection, summarySemester, reload]);
+  const progressLoading = progressLoadedQuery !== progressQueryKey;
+  const selectedSummarySemester = summaryOptions?.semesters.find(option => option.value === summarySemester);
+  const progressExpected = reportProgress?.expectedReports ?? 0;
+  const submittedPercent = progressExpected > 0
+    ? Math.min(100, (reportProgress?.submittedReports ?? 0) / progressExpected * 100)
+    : 0;
+  const signedPercent = progressExpected > 0
+    ? Math.min(100, (reportProgress?.signedReports ?? 0) / progressExpected * 100)
+    : 0;
 
   return (
     <div className="main-container">
@@ -362,6 +403,45 @@ export default function LprReportPage() {
             onChange={setSummarySemester}
           />
         </div>
+        <section className={styles.progressSection} aria-labelledby="summary-progress-title">
+          <div className={styles.progressHeader}>
+            <div>
+              <h2 id="summary-progress-title">Прогресс сдачи отчётов</h2>
+              {selectedSummarySemester && <p>{selectedSummarySemester.label}</p>}
+            </div>
+          </div>
+          {progressError && <p className={styles.error} role="alert">{progressError}</p>}
+          {progressLoading ? <p className={styles.empty} role="status">Загрузка прогресса…</p> :
+            reportProgress?.semesterId == null ? null : (
+              <div className={styles.progressBody}>
+                <div
+                  className={styles.progressBar}
+                  role="img"
+                  aria-label={`Сдано ${reportProgress.submittedReports} из ${progressExpected}, подписано ${reportProgress.signedReports}`}
+                >
+                  <div className={styles.progressSubmitted} style={{ width: `${submittedPercent}%` }} />
+                  <div className={styles.progressSigned} style={{ width: `${signedPercent}%` }} />
+                </div>
+                <div className={styles.progressLegend}>
+                  <span><i className={styles.submittedSwatch} />Сдано: {reportProgress.submittedReports} / {progressExpected}</span>
+                  <span><i className={styles.signedSwatch} />Подписано: {reportProgress.signedReports}</span>
+                </div>
+                {progressExpected === 0 && <p className={styles.progressUnavailable}>
+                  Не удалось рассчитать план: на выбранном факультете нет профилей.
+                </p>}
+              </div>
+            )}
+        </section>
+        {summaryOptions?.currentSemesterId == null && summaryOptions?.currentSemesterLabel && (
+          <p className={styles.error} role="status">
+            {summaryOptions.currentSemesterLabel} не найден в системе. Выберите другой период.
+          </p>
+        )}
+        {!progressLoading && reportProgress && progressExpected > reportProgress.submittedReports && (
+          <p className={styles.progressUnavailable} role="status">
+            Не все отчёты сданы ({reportProgress.submittedReports} из {progressExpected}); информация в сводном отчёте будет неполной.
+          </p>
+        )}
         {summaryFilterError && <p className={styles.error} role="alert">{summaryFilterError}</p>}
         {summaryError && <p className={styles.error} role="alert">
           {summaryError} <button className="modal-cancel" onClick={() => setReload(value => value + 1)}>Обновить список</button>

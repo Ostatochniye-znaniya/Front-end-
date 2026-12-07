@@ -34,6 +34,8 @@ export interface AnalyticalReport {
 
 export interface AnalyticalReportFilterOptions {
   semesters: FilterOption[];
+  currentSemesterId: number | null;
+  currentSemesterLabel: string;
 }
 
 function query(values: Record<string, string | number | undefined>): string {
