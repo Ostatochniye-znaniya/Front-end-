@@ -94,4 +94,4 @@ export interface UserMeResponse {
     access_token?: string;
     refresh_token?: string;
     detail?: any;
-}
+}
