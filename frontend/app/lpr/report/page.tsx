@@ -9,8 +9,9 @@ import Modal from "@/components/modal/Modal";
 import SegmentedToggle from "@/components/toggle/SegmentedToggle";
 import { DocumentApiError, type FilterOption } from "@/services/documents";
 import {
-  downloadLprReport, getLprReportFile, getLprReportFilters, getLprReports, reviewLprReport,
-  type LprReport, type LprReportFilterOptions,
+  createAnalyticalReport, downloadAnalyticalReport, downloadLprReport, getAnalyticalReportFilters,
+  getAnalyticalReports, getLprReportFile, getLprReportFilters, getLprReports, reviewLprReport,
+  type AnalyticalReport, type AnalyticalReportFilterOptions, type LprReport, type LprReportFilterOptions,
 } from "@/services/lprReports";
 import styles from "./page.module.css";
 
@@ -40,6 +41,17 @@ export default function LprReportPage() {
   const [activeSection, setActiveSection] = useState<"teachers" | "summary">("teachers");
   const [items, setItems] = useState<LprReport[]>([]);
   const [options, setOptions] = useState<LprReportFilterOptions | null>(null);
+  const [summaryOptions, setSummaryOptions] = useState<AnalyticalReportFilterOptions | null>(null);
+  const [summaryItems, setSummaryItems] = useState<AnalyticalReport[]>([]);
+  const [summaryFaculty, setSummaryFaculty] = useState("");
+  const [summarySemester, setSummarySemester] = useState("");
+  const [summarySearch, setSummarySearch] = useState("");
+  const [summaryLoadedQuery, setSummaryLoadedQuery] = useState("");
+  const [summaryFilterError, setSummaryFilterError] = useState("");
+  const [summaryError, setSummaryError] = useState("");
+  const [summaryNotice, setSummaryNotice] = useState("");
+  const [summaryCreating, setSummaryCreating] = useState(false);
+  const [summaryDownloading, setSummaryDownloading] = useState<number | null>(null);
   const [faculty, setFaculty] = useState("");
   const [department, setDepartment] = useState("");
   const [year, setYear] = useState("");
@@ -91,6 +103,45 @@ export default function LprReportPage() {
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [faculty, department, year, status, reload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void getAnalyticalReportFilters(summaryFaculty ? Number(summaryFaculty) : undefined, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted) {
+          setSummaryOptions(result);
+          setSummaryFilterError("");
+          setSummarySemester(current => result.semesters.some(option => option.value === current) ? current : "");
+        }
+      })
+      .catch(reason => {
+        if (!controller.signal.aborted) {
+          setSummaryFilterError(reason instanceof Error ? reason.message : "Не удалось загрузить периоды сводных отчётов");
+        }
+      });
+    return () => controller.abort();
+  }, [summaryFaculty, reload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const queryKey = JSON.stringify([summaryFaculty, summarySemester, reload]);
+    void getAnalyticalReports({
+      facultyId: summaryFaculty ? Number(summaryFaculty) : undefined,
+      semesterId: summarySemester ? Number(summarySemester) : undefined,
+    }, controller.signal).then(result => {
+      if (!controller.signal.aborted) {
+        setSummaryItems(result);
+        setSummaryError("");
+      }
+    }).catch(reason => {
+      if (!controller.signal.aborted) {
+        setSummaryError(reason instanceof Error ? reason.message : "Не удалось загрузить сводные отчёты");
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setSummaryLoadedQuery(queryKey);
+    });
+    return () => controller.abort();
+  }, [summaryFaculty, summarySemester, reload]);
 
   useEffect(() => {
     const refresh = () => {
@@ -157,6 +208,46 @@ export default function LprReportPage() {
       } else if (selected) setModalError(message); else setActionError(message);
     } finally { busyRef.current = false; setBusy(false); }
   };
+
+  const createSummary = async () => {
+    if (!summarySemester || summaryCreating) return;
+    setSummaryCreating(true);
+    setSummaryError("");
+    setSummaryNotice("");
+    try {
+      const report = await createAnalyticalReport(
+        Number(summarySemester),
+        summaryFaculty ? Number(summaryFaculty) : undefined,
+      );
+      setSummaryItems(previous => [report, ...previous.filter(item => item.id !== report.id)]);
+      setSummaryNotice(report.isImportedSource
+        ? "Отчёт собран из сохранённых исторических агрегированных данных."
+        : "Сводный аналитический отчёт сформирован и добавлен в список.");
+    } catch (reason) {
+      setSummaryError(reason instanceof Error ? reason.message : "Не удалось сформировать сводный отчёт");
+    } finally {
+      setSummaryCreating(false);
+    }
+  };
+
+  const downloadSummary = async (report: AnalyticalReport) => {
+    setSummaryDownloading(report.id);
+    setSummaryError("");
+    try {
+      await downloadAnalyticalReport(report);
+    } catch (reason) {
+      setSummaryError(reason instanceof Error ? reason.message : "Не удалось скачать сводный отчёт");
+    } finally {
+      setSummaryDownloading(null);
+    }
+  };
+
+  const visibleSummaryItems = summaryItems.filter(report =>
+    `${report.fileName} ${report.facultyName} ${report.period}`
+      .toLocaleLowerCase("ru-RU")
+      .includes(summarySearch.trim().toLocaleLowerCase("ru-RU")));
+  const summaryQueryKey = JSON.stringify([summaryFaculty, summarySemester, reload]);
+  const summaryLoading = summaryLoadedQuery !== summaryQueryKey;
 
   return (
     <div className="main-container">
@@ -256,17 +347,80 @@ export default function LprReportPage() {
         <div className={styles.summaryHeader}>
           <div>
             <h2 id="summary-reports-title">Сводные отчёты</h2>
-            <p>Отчёты по результатам тестирования, сформированные для процессов проверки.</p>
+            <p>Сформируйте отчёт по данным системы.</p>
           </div>
-          <Button title="Сформировать новый сводный отчёт" color="btn-blue" disabled onClick={() => {}} />
+          <div className={styles.summaryActions}>
+            <Button
+              title={summaryCreating ? "Формирование…" : "Сформировать новый сводный отчёт"}
+              color={`btn-blue ${styles.button}`}
+              disabled={summaryCreating || !summarySemester}
+              onClick={() => void createSummary()}
+            />
+          </div>
         </div>
-        <div className={styles.integrationNotice} role="status">
-          Формирование и список сводных отчётов появятся после подключения серверного API.
+        <div className={styles.summaryFilters}>
+          <Dropdown
+            label="Факультет / институт"
+            placeholder="Все факультеты"
+            options={withAny(summaryOptions?.faculties, "Все факультеты")}
+            value={summaryFaculty}
+            onChange={value => { setSummaryFaculty(value); setSummarySemester(""); }}
+          />
+          <Dropdown
+            label="Семестр для формирования"
+            placeholder="Выберите семестр"
+            options={summaryOptions?.semesters ?? []}
+            value={summarySemester}
+            onChange={setSummarySemester}
+          />
         </div>
-        <div className={styles.summaryEmpty}>
-          <h3>Сводных отчётов пока нет</h3>
-          <p>Когда серверная часть будет готова, здесь появятся сформированные отчёты для просмотра и скачивания.</p>
-        </div>
+        {summaryFilterError && <p className={styles.error} role="alert">{summaryFilterError}</p>}
+        {summaryError && <p className={styles.error} role="alert">
+          {summaryError} <button className="modal-cancel" onClick={() => setReload(value => value + 1)}>Обновить список</button>
+        </p>}
+        {summaryNotice && <p className={styles.notice} role="status">{summaryNotice}</p>}
+        <label className={styles.summarySearch}>
+          <input
+            type="search"
+            aria-label="Поиск по сводным отчётам"
+            value={summarySearch}
+            onChange={event => setSummarySearch(event.target.value)}
+            placeholder="Поиск по названию, факультету или периоду"
+          />
+        </label>
+        {summaryLoading ? <p className={styles.empty}>Загрузка сводных отчётов…</p> :
+          visibleSummaryItems.length === 0 ? (
+            <div className={styles.summaryEmpty}>
+              <h3>{summaryItems.length === 0 ? "Сводных отчётов пока нет" : "Ничего не найдено"}</h3>
+              <p>{summaryItems.length === 0
+                ? "Выберите семестр и сформируйте отчёт — после этого он появится в этом списке."
+                : "Измените поисковый запрос."}</p>
+            </div>
+          ) : (
+            <div className="table-wrapper">
+              <table className="table-container" style={{ width: "100%" }}>
+                <thead><tr><th>Название</th><th>Факультет / институт</th><th>Период</th>
+                  <th>Группы</th><th>Обучающиеся</th><th>Сформирован</th><th>Файл</th></tr></thead>
+                <tbody>{visibleSummaryItems.map(report => (
+                  <tr key={report.id}>
+                    <td>{report.fileName.replace(/\.pdf$/i, "").replaceAll("_", " ")}</td>
+                    <td>{report.facultyName}</td>
+                    <td>{report.period}</td>
+                    <td>{report.groupCount}</td>
+                    <td>{report.studentCount}</td>
+                    <td>{new Date(report.createdAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}</td>
+                    <td><Button
+                      color={`btn-blue ${styles.button}`}
+                      disabled={summaryDownloading !== null}
+                      onClick={() => void downloadSummary(report)}
+                    >
+                      <Download size={16} />{summaryDownloading === report.id ? "Загрузка…" : "Скачать"}
+                    </Button></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
       </section>}
     </div>
   );
