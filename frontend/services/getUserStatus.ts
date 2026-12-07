@@ -1,7 +1,6 @@
-import { NEXT_PUBLIC_MODE } from '@/config';
+import { normalizeRoleSlug } from './userCookie';
 import { getUserData } from './getUserData';
-
-const mode = NEXT_PUBLIC_MODE;
+import { isAuthenticated } from '@/api/client';
 
 export interface UserStatusResponse {
     status: string;
@@ -19,24 +18,6 @@ const statusMap: Record<string, string> = {
     'guest': 'Гость',
 };
 
-const reverseStatusMap: Record<string, string> = {
-    'студент': 'student',
-    'student': 'student',
-    'преподаватель': 'teacher',
-    'teacher': 'teacher',
-    'администратор': 'admin',
-    'admin': 'admin',
-    'лицо, принимающее решения': 'lpr',
-    'лпр': 'lpr',
-    'lpr': 'lpr',
-    'заведующий кафедрой': 'hod',
-    'заведующий': 'hod',
-    'hod': 'hod',
-    'гость': 'guest',
-    'guest': 'guest',
-};
-
-import { isAuthenticated } from '@/api/client';
 
 export async function getUserStatus(): Promise<UserStatusResponse> {
     if (typeof window !== 'undefined') {
@@ -55,8 +36,8 @@ export async function getUserStatus(): Promise<UserStatusResponse> {
             ''
         ).toString().trim().toLowerCase();
 
-        const mappedStatus = reverseStatusMap[rawRole] || (rawRole in statusMap ? rawRole : null);
-        if (mappedStatus) {
+        const mappedStatus = normalizeRoleSlug(rawRole);
+        if (mappedStatus !== 'unknown') {
             return {
                 status: mappedStatus,
                 verbose: statusMap[mappedStatus] || userData.status || mappedStatus,

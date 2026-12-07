@@ -111,6 +111,10 @@ export default function AuthRedirectPage() {
             targetPath = "/csh/hod/statistics";
           } else if (role === "lpr") {
             targetPath = "/csh/lpr/statistics";
+          } else if (role === "rod") {
+            targetPath = "/csh/dof/statistics";
+          } else if (role === "department_responsible") {
+            targetPath = "/csh/rod/statistics";
           } else if (role === "guest") {
             targetPath = "/csh/guest";
           } else {

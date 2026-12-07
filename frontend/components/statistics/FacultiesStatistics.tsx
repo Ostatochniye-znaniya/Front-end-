@@ -3,9 +3,10 @@
 import React, { useEffect, useState } from 'react';
 import Dropdown from '@/components/dropdown/Dropdown';
 import Button from '@/components/button/Button';
+import Capsule from '@/components/capsule/Capsule';
 import { getUserData } from '@/services/getUserData';
 import type { UserMeResponse } from '@/api/types';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Building2, ChevronDown, ChevronRight } from 'lucide-react';
 import {
   getStatisticsFilters, getStatisticsSummary, getDepartmentStatisticsDetails,
   type StatisticsSemesterOption, type StatisticsCounts, type FacultyStatistics,
@@ -37,20 +38,22 @@ function sumCounts(nodes: StatisticsCounts[]): StatisticsCounts {
   return result;
 }
 
-function Counts({ counts }: { counts: StatisticsCounts }) {
-  const progress = counts.expectedReports > 0
-    ? Math.round(counts.submittedReports / counts.expectedReports * 100) : 0;
+function MissingReports({ counts }: { counts: StatisticsCounts }) {
+  const missing = Math.max(0, counts.expectedReports - counts.submittedReports);
+  return <Capsule variant={missing > 0 ? 'danger' : counts.groupCount > 0 ? 'success' : 'default'}>
+    {missing > 0 ? `-${missing}` : '0'}
+  </Capsule>;
+}
+
+function ReportCount({ done, remarks, status }: { done: number; remarks: number; status?: ReportStatus }) {
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', marginTop: '8px' }}>
-      <span>Группы: {counts.groupCount}</span>
-      <span>Отчёты (сдано / план): {counts.submittedReports} / {counts.expectedReports}</span>
-      <span>Электронные: {counts.eReportDone} / {counts.groupCount}, замечания: {counts.eReportRemarks}, не сдано: {Math.max(0, counts.groupCount - counts.eReportDone - counts.eReportRemarks)}</span>
-      <span>Бумажные: {counts.pReportDone} / {counts.groupCount}, замечания: {counts.pReportRemarks}, не сдано: {Math.max(0, counts.groupCount - counts.pReportDone - counts.pReportRemarks)}</span>
-      <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        Прогресс: {progress}%
-        <progress max={100} value={progress} aria-label="Прогресс сдачи отчётов" />
-      </label>
-      {counts.groupCount > 0 && counts.submittedReports === counts.expectedReports && <span>Все отчёты сданы</span>}
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      {status ? <Capsule variant={status === 'done' ? 'success' : status === 'remarks' ? 'warning' : 'danger'}>
+        {statusLabels[status]}
+      </Capsule> : <span className="text text-bold">{done}</span>}
+      {remarks > 0 && <span style={{ color: 'var(--accent-red-c)', fontSize: '11px', marginTop: '2px', lineHeight: '1.2' }}>
+        замечаний: {remarks}
+      </span>}
     </div>
   );
 }
@@ -66,44 +69,64 @@ function nodeKey(node: StatisticsNode): string {
   return `${'departments' in node ? 'faculty' : 'studyPrograms' in node ? 'department' : 'groups' in node ? 'program' : 'group'}-${node.id}`;
 }
 
-function StatisticsRow({ node, expanded, toggle }: {
+function StatisticsRow({ node, depth = 0, path, expanded, toggle }: {
   node: StatisticsNode;
+  depth?: number;
+  path: string;
   expanded: Record<string, boolean>;
   toggle: (key: string) => void;
 }) {
   const children = childNodes(node);
-  const key = nodeKey(node);
-  const open = Boolean(expanded[key]);
+  const open = Boolean(expanded[path]);
+  const group = 'groupNumber' in node ? node : null;
   const label = 'groupNumber' in node ? `Группа ${node.groupNumber}`
     : 'code' in node && node.code ? `${node.code} — ${node.name}` : node.name;
   return (
-    <li style={{ listStyle: 'none', border: '1px solid var(--secondary-border-c)', borderRadius: '8px', padding: '16px', marginTop: '12px' }}>
-      {children ? (
-        <button type="button" aria-expanded={open} onClick={() => toggle(key)}
-          style={{ display: 'flex', gap: '8px', alignItems: 'center', background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit', fontWeight: 600, textAlign: 'left', color: 'inherit' }}>
-          {open ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}
-          {label}
-        </button>
-      ) : <strong>{label}</strong>}
-      <Counts counts={node} />
-      {'eReportStatus' in node && (
-        <p style={{ marginBottom: 0 }}>Электронный отчёт: {statusLabels[node.eReportStatus]}. Бумажный отчёт: {statusLabels[node.pReportStatus]}.</p>
-      )}
-      {children && open && (children.length > 0 ? (
-        <ul style={{ paddingLeft: '16px', margin: 0 }}>
-          {children.map(child => <StatisticsRow key={nodeKey(child)} node={child} expanded={expanded} toggle={toggle} />)}
-        </ul>
-      ) : <p role="status">{'departments' in node ? 'Кафедр нет.' : 'studyPrograms' in node ? 'Учебных программ нет.' : 'Групп нет.'}</p>)}
-    </li>
+    <>
+      <tr style={{
+        backgroundColor: depth > 0 ? 'var(--background-inner-main-element-c)' : open ? 'var(--secondary-divider-bg-c)' : undefined,
+        fontWeight: depth === 0 ? 600 : 400,
+      }}>
+        <td style={{ textAlign: 'left', padding: '12px 14px', paddingLeft: `${14 + depth * 24}px` }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {depth > 0 && <span aria-hidden="true" style={{ color: 'var(--secondary-lock-font-c)', fontFamily: 'monospace' }}>↳</span>}
+            {children ? (
+              <button type="button" aria-label={`${open ? 'Свернуть' : 'Раскрыть'} ${label}`}
+                aria-expanded={open} onClick={() => toggle(path)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', padding: 0, color: 'var(--accent-blue-c)', font: 'inherit', textAlign: 'left' }}>
+                {open ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}
+                {depth === 0 && <Building2 size={16} aria-hidden="true" />}
+                <span className={depth === 0 ? 'text text-bold' : 'text'} style={{ fontSize: depth === 0 ? '14px' : '13px' }}>{label}</span>
+              </button>
+            ) : <span className="text text-bold">{label}</span>}
+          </div>
+        </td>
+        <td>{node.groupCount}</td>
+        <td>{node.expectedReports}</td>
+        <td>{node.submittedReports}</td>
+        <td><ReportCount done={node.eReportDone} remarks={node.eReportRemarks} status={group?.eReportStatus} /></td>
+        <td><ReportCount done={node.pReportDone} remarks={node.pReportRemarks} status={group?.pReportStatus} /></td>
+        <td><MissingReports counts={node} /></td>
+      </tr>
+      {children && open && (children.length > 0 ? children.map(child => {
+        const childPath = `${path}/${nodeKey(child)}`;
+        return <StatisticsRow key={childPath} node={child} depth={depth + 1} path={childPath} expanded={expanded} toggle={toggle} />;
+      }) : <tr style={{ backgroundColor: 'var(--background-inner-main-element-c)' }}>
+        <td colSpan={7} style={{ textAlign: 'left', padding: '12px 14px', paddingLeft: `${38 + depth * 24}px` }}>
+          <span role="status">{'departments' in node ? 'Кафедр нет.' : 'studyPrograms' in node ? 'Учебных программ нет.' : 'Групп нет.'}</span>
+        </td>
+      </tr>)}
+    </>
   );
 }
 
 export default function FacultiesStatistics({ title, summaryLabel, level = 'university' }: FacultiesStatisticsProps) {
   const [userData, setUserData] = useState<UserMeResponse | null>(null);
+  const [userScopeLevel, setUserScopeLevel] = useState<string | null>(null);
   const [userLoading, setUserLoading] = useState(level !== 'university');
   const [userError, setUserError] = useState<string | null>(null);
   const scopeId = level === 'faculty' ? userData?.faculty_id : level === 'department' ? userData?.department_id : null;
-  const scopeReady = level === 'university' || (typeof scopeId === 'number' && scopeId > 0);
+  const scopeReady = level === 'university' || (userScopeLevel === level && typeof scopeId === 'number' && scopeId > 0);
   const [semesters, setSemesters] = useState<StatisticsSemesterOption[]>([]);
   const [selectedSemester, setSelectedSemester] = useState('');
   const [nodes, setNodes] = useState<StatisticsNode[]>([]);
@@ -122,7 +145,10 @@ export default function FacultiesStatistics({ title, summaryLabel, level = 'univ
       try {
         // Role switching and older cookies may not contain the current scope IDs.
         const currentUser = await getUserData({ forceRefresh: true });
-        if (!cancelled) setUserData(currentUser);
+        if (!cancelled) {
+          setUserData(currentUser);
+          setUserScopeLevel(level);
+        }
       } catch (err) {
         if (!cancelled) setUserError(err instanceof Error ? err.message : 'Не удалось загрузить данные пользователя');
       } finally {
@@ -145,10 +171,12 @@ export default function FacultiesStatistics({ title, summaryLabel, level = 'univ
         if (cancelled) return;
         setSemesters(filters.semesters);
         setSelectedSemester(filters.semesters[0] ? String(filters.semesters[0].id) : '');
+        if (filters.semesters.length === 0) setLoading(false);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Не удалось загрузить семестры');
-      } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Не удалось загрузить семестры');
+          setLoading(false);
+        }
       }
     })();
     return () => { cancelled = true; };
@@ -188,35 +216,91 @@ export default function FacultiesStatistics({ title, summaryLabel, level = 'univ
   const toggle = (key: string) => setExpanded(previous => ({ ...previous, [key]: !previous[key] }));
   const expandAll = () => {
     const all: Record<string, boolean> = {};
-    const visit = (items: StatisticsNode[]) => items.forEach(node => {
+    const visit = (items: StatisticsNode[], parentPath = '') => items.forEach(node => {
+      const path = parentPath ? `${parentPath}/${nodeKey(node)}` : nodeKey(node);
       const children = childNodes(node);
-      if (children) { all[nodeKey(node)] = true; visit(children); }
+      if (children) { all[path] = true; visit(children, path); }
     });
     visit(nodes);
     setExpanded(all);
   };
+  const totals = sumCounts(nodes);
+  const hierarchyLabel = level === 'university'
+    ? 'Факультет / Кафедра'
+    : level === 'faculty' ? 'Кафедра / Учебная программа' : 'Учебная программа / Группа';
 
   return (
-    <div className="main-container text">
-      <h1 className="text-bold" style={{ fontSize: '24px' }}>{title}</h1>
-      {!scopeReady ? <p role={userError ? 'alert' : 'status'}>{userLoading ? 'Загрузка данных пользователя…' : userError || `Не задана привязка пользователя ${level === 'faculty' ? 'к факультету' : 'к кафедре'}. Статистика недоступна.`}</p> : <>
-        <Dropdown options={semesters.map(semester => ({ value: String(semester.id), label: semester.label }))}
-          value={selectedSemester} onChange={setSelectedSemester} placeholder="Выберите семестр" />
-        {scopeName && <h2>{scopeName}</h2>}
-        {loading ? <p role="status">Загрузка статистики…</p> : error ? <p role="alert">{error}</p> : !selectedSemester ? <p role="status">Нет доступных семестров.</p> : <>
-          <section style={{ marginTop: '24px', marginBottom: '24px' }} aria-label={summaryLabel}>
-            <h2 style={{ fontSize: '18px' }}>{summaryLabel}</h2>
-            <Counts counts={sumCounts(nodes)} />
-            <p>На каждую группу предусмотрено два отчёта: электронный и бумажный.</p>
-          </section>
-          {nodes.length === 0 ? <p role="status">Нет данных за выбранный семестр.</p> : <>
-            <div style={{ display: 'flex', gap: '16px' }}>
-              <Button color="btn-blue" onClick={expandAll}>Развернуть всё</Button>
-              <Button color="btn-blue" onClick={() => setExpanded({})}>Свернуть всё</Button>
+    <div className="main-container">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
+        <h1 className="text-bold" style={{ fontSize: '24px', margin: 0 }}>{title}</h1>
+      </div>
+      {!scopeReady ? <p className="text" role={userError ? 'alert' : 'status'}>
+        {userLoading || userScopeLevel !== level && !userError ? 'Загрузка данных пользователя…' : userError || `Не задана привязка пользователя ${level === 'faculty' ? 'к факультету' : 'к кафедре'}. Статистика недоступна.`}
+      </p> : <>
+        {scopeName && !loading && <h2 className="text text-bold" style={{ fontSize: '18px', marginBottom: '16px' }}>{scopeName}</h2>}
+        {!loading && !error && selectedSemester && (
+          <section aria-label={summaryLabel} style={{
+            backgroundColor: 'var(--background-main-element-c)',
+            border: '1px solid var(--secondary-border-c)', borderRadius: '16px',
+            padding: '18px 24px', marginBottom: '24px', display: 'flex',
+            gap: '24px', flexWrap: 'wrap', alignItems: 'center',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Building2 size={20} color="var(--accent-blue-c)" aria-hidden="true" />
+              <span className="text text-bold">{summaryLabel}</span>
             </div>
-            <ul style={{ padding: 0 }}>{nodes.map(node => <StatisticsRow key={nodeKey(node)} node={node} expanded={expanded} toggle={toggle} />)}</ul>
-          </>}
-        </>}
+            <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div><span className="text text-blind">Группы: </span><span className="text text-bold">{totals.groupCount}</span></div>
+              <div><span className="text text-blind">Отчёты (план / факт): </span><span className="text text-bold">{totals.expectedReports} / {totals.submittedReports}</span></div>
+              <div><span className="text text-blind">Эл. отчёты: </span><ReportCount done={totals.eReportDone} remarks={totals.eReportRemarks} /></div>
+              <div><span className="text text-blind">Бум. отчёты: </span><ReportCount done={totals.pReportDone} remarks={totals.pReportRemarks} /></div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span className="text text-blind">Недосдано отчётов:</span><MissingReports counts={totals} />
+              </div>
+            </div>
+          </section>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '20px', flexWrap: 'wrap', gap: '16px' }}>
+          <div style={{ width: level === 'department' ? '220px' : '280px' }}>
+            <Dropdown label="Семестр" options={semesters.map(semester => ({ value: String(semester.id), label: semester.label }))}
+              value={selectedSemester} onChange={value => {
+                if (value !== selectedSemester) {
+                  setLoading(Boolean(value));
+                  setSelectedSemester(value);
+                }
+              }} placeholder="Выберите семестр" />
+          </div>
+          {!loading && !error && nodes.length > 0 && <div style={{ display: 'flex', gap: '10px' }}>
+            <Button title="Раскрыть все" color="btn-blue" onClick={expandAll} />
+            <Button title="Свернуть все" color="btn-orange" onClick={() => setExpanded({})} />
+          </div>}
+        </div>
+        {loading ? <p className="text" role="status">Загрузка статистики…</p>
+          : error ? <p className="text" role="alert" style={{ color: 'var(--accent-red-c)', marginBottom: '16px' }}>{error}</p>
+          : !selectedSemester ? <p className="text" role="status">Нет доступных семестров.</p>
+          : nodes.length === 0 ? <p className="text" role="status">Нет данных за выбранный семестр.</p>
+          : <div className="table-wrapper">
+            <table className="table-container" style={{ width: '100%', borderCollapse: 'separate', fontSize: '13px' }}>
+              <thead>
+                <tr>
+                  <th scope="col" rowSpan={2} style={{ textAlign: 'left', padding: '12px 14px' }}>{hierarchyLabel}</th>
+                  <th scope="col" rowSpan={2} style={{ padding: '12px 6px', width: '75px' }}>Группы</th>
+                  <th scope="colgroup" colSpan={2} style={{ padding: '8px 6px', borderBottom: '1px solid var(--secondary-border-c)' }}>Отчёты</th>
+                  <th scope="colgroup" colSpan={2} style={{ padding: '8px 6px', borderBottom: '1px solid var(--secondary-border-c)' }}>Сдача отчётов</th>
+                  <th scope="col" rowSpan={2} style={{ padding: '12px 8px', width: '120px' }}>Недосдано отчётов</th>
+                </tr>
+                <tr>
+                  <th scope="col" style={{ padding: '8px 6px', width: '75px' }}>План</th>
+                  <th scope="col" style={{ padding: '8px 6px', width: '75px' }}>Факт</th>
+                  <th scope="col" style={{ padding: '8px 6px', width: '100px' }}>Эл. отчёты</th>
+                  <th scope="col" style={{ padding: '8px 6px', width: '100px' }}>Бум. отчёты</th>
+                </tr>
+              </thead>
+              <tbody>
+                {nodes.map(node => <StatisticsRow key={nodeKey(node)} path={nodeKey(node)} node={node} expanded={expanded} toggle={toggle} />)}
+              </tbody>
+            </table>
+          </div>}
       </>}
     </div>
   );
