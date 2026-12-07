@@ -27,7 +27,7 @@ export default function LprList() {
                     router.push('/hod/statistics');
                 } else if (status.status === 'lpr') {
                     router.push('/lpr/statistics');
-                } else if (status.status === 'rod' || status.status === 'dean' || status.status === 'dof') {
+                } else if (status.status === 'rod') {
                     router.push('/dof/statistics');
                 } else if (status.status === 'department_responsible') {
                     router.push('/rod/statistics');

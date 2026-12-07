@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { redirectToLogin, getAndClearRedirectUrl } from "@/api/client";
-import { setSessionCookie, setUserCookie, formatUserCookieData } from "@/services/userCookie";
+import { setSessionCookie, setUserCookie, formatUserCookieData, normalizeRoleSlug } from "@/services/userCookie";
 
 interface MockRoleItem {
   id: number;
@@ -89,14 +89,15 @@ export default function LoginPage() {
 
         const savedUrl = getAndClearRedirectUrl();
         let target = savedUrl;
+        const normalizedRole = normalizeRoleSlug(roleSlug);
         if (!target || target.includes("/login") || target.includes("/auth-redirect")) {
-          if (roleSlug === "admin") target = "/access-rights";
-          else if (roleSlug === "teacher") target = "/teacher/dates";
-          else if (roleSlug === "hod") target = "/hod/statistics";
-          else if (roleSlug === "lpr") target = "/lpr/statistics";
-          else if (roleSlug === "rod") target = "/rod/schedule";
-          else if (roleSlug === "department_responsible") target = "/hod/statistics";
-          else if (roleSlug === "guest") target = "/guest";
+          if (normalizedRole === "admin") target = "/access-rights";
+          else if (normalizedRole === "teacher") target = "/teacher/dates";
+          else if (normalizedRole === "hod") target = "/hod/statistics";
+          else if (normalizedRole === "lpr") target = "/lpr/statistics";
+          else if (normalizedRole === "rod") target = "/dof/statistics";
+          else if (normalizedRole === "department_responsible") target = "/rod/statistics";
+          else if (normalizedRole === "guest") target = "/guest";
           else target = "/teacher/dates";
         }
 

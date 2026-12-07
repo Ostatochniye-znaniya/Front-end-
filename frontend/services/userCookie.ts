@@ -43,6 +43,7 @@ export type RoleSlug =
   | 'hod'
   | 'teacher'
   | 'rod'
+  | 'department_responsible'
   | 'guest'
   | 'student'
   | 'unknown';
@@ -87,7 +88,10 @@ const ROLE_TO_SLUG_MAP: Record<string, RoleSlug> = {
   'заведующий кафедрой': 'hod',
   'заведующий': 'hod',
   'hod': 'hod',
-  'ответственный за подразделение': 'hod',
+
+  // Ответственный за подразделение (кафедру)
+  'ответственный за подразделение': 'department_responsible',
+  'department_responsible': 'department_responsible',
 
   // Преподаватель
   'преподаватель': 'teacher',
@@ -98,6 +102,9 @@ const ROLE_TO_SLUG_MAP: Record<string, RoleSlug> = {
   'руководитель факультета': 'rod',
   'руководитель института': 'rod',
   'rod': 'rod',
+  'dean': 'rod',
+  'dof': 'rod',
+  'декан': 'rod',
 
   // Гость
   'гость': 'guest',
@@ -117,6 +124,7 @@ const SLUG_TO_ROLE_NAME: Record<RoleSlug, string> = {
   hod: 'Руководитель подразделения (заведующий кафедрой)',
   teacher: 'Преподаватель',
   rod: 'Руководитель факультета / института',
+  department_responsible: 'Ответственный за подразделение',
   guest: 'Гость',
   student: 'Студент',
   unknown: 'Пользователь',
@@ -215,12 +223,18 @@ export function getUserFromCookie(cookieSource?: string): UserCookieData | null 
         }
       }
       const data: UserCookieData = JSON.parse(json);
-      // Гарантируем наличие roleSlug и role
-      if (!data.roleSlug && data.role) {
-        data.roleSlug = normalizeRoleSlug(data.role);
-      } else if (!data.role && data.roles && data.roles.length > 0) {
+      // Пересчитываем слаг, чтобы старые cookie не сохраняли прежнее сопоставление ролей.
+      if (!data.role && data.roles && data.roles.length > 0) {
         data.role = data.roles[0];
-        data.roleSlug = normalizeRoleSlug(data.role);
+      }
+      const roleSlug = normalizeRoleSlug(data.role);
+      if (roleSlug !== 'unknown') {
+        data.roleSlug = roleSlug;
+      } else {
+        data.roleSlug = normalizeRoleSlug(data.roleSlug);
+      }
+      if (!data.role && data.roleSlug !== 'unknown') {
+        data.role = getRoleNameBySlug(data.roleSlug);
       }
       return data;
     } catch (e) {
