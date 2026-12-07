@@ -91,9 +91,9 @@
 
 /* ===== ТЁМНАЯ ТЕМА ===== */
 :root.dark {
-    --background-c: #181818;
-    --background-main-element-c: #262626;
-    --background-inner-main-element-c: #353535;
+    --background-c: #3a3a3a;
+    --background-main-element-c: #2e2e2e;
+    --background-inner-main-element-c: #252525;
 
     --foreground: #f0f0f0;
     --secondary-font-c: #f0f0f0;
