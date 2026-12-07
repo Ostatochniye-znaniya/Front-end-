@@ -1,5 +1,11 @@
-import FacultyStatistics from '@/components/statistics/FacultyStatistics';
+import FacultiesStatistics from '@/components/statistics/FacultiesStatistics';
 
 export default function RodStatisticsPage() {
-  return <FacultyStatistics />;
+  return (
+    <FacultiesStatistics
+      title="Статистика кафедры"
+      summaryLabel="Сводка по кафедре:"
+      level="department"
+    />
+  );
 }
