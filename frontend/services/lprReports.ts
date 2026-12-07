@@ -33,7 +33,6 @@ export interface AnalyticalReport {
 }
 
 export interface AnalyticalReportFilterOptions {
-  faculties: FilterOption[];
   semesters: FilterOption[];
 }
 
@@ -67,14 +66,13 @@ export async function getLprReportFilters(facultyId?: number, signal?: AbortSign
 }
 
 export async function getAnalyticalReportFilters(
-  facultyId?: number,
   signal?: AbortSignal,
 ): Promise<AnalyticalReportFilterOptions> {
-  return (await request(`GetAnalyticalReportFilters${query({ facultyId })}`, { signal })).json();
+  return (await request("GetAnalyticalReportFilters", { signal })).json();
 }
 
 export async function getAnalyticalReports(
-  filters: { facultyId?: number; semesterId?: number },
+  filters: { semesterId?: number },
   signal?: AbortSignal,
 ): Promise<AnalyticalReport[]> {
   return (await request(`GetAnalyticalReports${query({ ...filters })}`, { signal })).json();
@@ -82,12 +80,11 @@ export async function getAnalyticalReports(
 
 export async function createAnalyticalReport(
   semesterId: number,
-  facultyId?: number,
 ): Promise<AnalyticalReport> {
   return (await request("CreateAnalyticalReport", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ semesterId, facultyId }),
+    body: JSON.stringify({ semesterId }),
   })).json();
 }
 

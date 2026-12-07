@@ -43,7 +43,6 @@ export default function LprReportPage() {
   const [options, setOptions] = useState<LprReportFilterOptions | null>(null);
   const [summaryOptions, setSummaryOptions] = useState<AnalyticalReportFilterOptions | null>(null);
   const [summaryItems, setSummaryItems] = useState<AnalyticalReport[]>([]);
-  const [summaryFaculty, setSummaryFaculty] = useState("");
   const [summarySemester, setSummarySemester] = useState("");
   const [summarySearch, setSummarySearch] = useState("");
   const [summaryLoadedQuery, setSummaryLoadedQuery] = useState("");
@@ -106,7 +105,7 @@ export default function LprReportPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void getAnalyticalReportFilters(summaryFaculty ? Number(summaryFaculty) : undefined, controller.signal)
+    void getAnalyticalReportFilters(controller.signal)
       .then(result => {
         if (!controller.signal.aborted) {
           setSummaryOptions(result);
@@ -120,13 +119,12 @@ export default function LprReportPage() {
         }
       });
     return () => controller.abort();
-  }, [summaryFaculty, reload]);
+  }, [reload]);
 
   useEffect(() => {
     const controller = new AbortController();
-    const queryKey = JSON.stringify([summaryFaculty, summarySemester, reload]);
+    const queryKey = JSON.stringify([summarySemester, reload]);
     void getAnalyticalReports({
-      facultyId: summaryFaculty ? Number(summaryFaculty) : undefined,
       semesterId: summarySemester ? Number(summarySemester) : undefined,
     }, controller.signal).then(result => {
       if (!controller.signal.aborted) {
@@ -141,7 +139,7 @@ export default function LprReportPage() {
       if (!controller.signal.aborted) setSummaryLoadedQuery(queryKey);
     });
     return () => controller.abort();
-  }, [summaryFaculty, summarySemester, reload]);
+  }, [summarySemester, reload]);
 
   useEffect(() => {
     const refresh = () => {
@@ -215,10 +213,7 @@ export default function LprReportPage() {
     setSummaryError("");
     setSummaryNotice("");
     try {
-      const report = await createAnalyticalReport(
-        Number(summarySemester),
-        summaryFaculty ? Number(summaryFaculty) : undefined,
-      );
+      const report = await createAnalyticalReport(Number(summarySemester));
       setSummaryItems(previous => [report, ...previous.filter(item => item.id !== report.id)]);
       setSummaryNotice(report.isImportedSource
         ? "Отчёт собран из сохранённых исторических агрегированных данных."
@@ -246,7 +241,7 @@ export default function LprReportPage() {
     `${report.fileName} ${report.facultyName} ${report.period}`
       .toLocaleLowerCase("ru-RU")
       .includes(summarySearch.trim().toLocaleLowerCase("ru-RU")));
-  const summaryQueryKey = JSON.stringify([summaryFaculty, summarySemester, reload]);
+  const summaryQueryKey = JSON.stringify([summarySemester, reload]);
   const summaryLoading = summaryLoadedQuery !== summaryQueryKey;
 
   return (
@@ -359,13 +354,6 @@ export default function LprReportPage() {
           </div>
         </div>
         <div className={styles.summaryFilters}>
-          <Dropdown
-            label="Факультет / институт"
-            placeholder="Все факультеты"
-            options={withAny(summaryOptions?.faculties, "Все факультеты")}
-            value={summaryFaculty}
-            onChange={value => { setSummaryFaculty(value); setSummarySemester(""); }}
-          />
           <Dropdown
             label="Семестр для формирования"
             placeholder="Выберите семестр"
