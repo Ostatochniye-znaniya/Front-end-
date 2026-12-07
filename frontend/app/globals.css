@@ -13,13 +13,14 @@
   --background-inner-main-element-c: #ededed;
 
   --secondary-font-c: #272727;
+  --foreground: var(--secondary-font-c);
   --secondary-any-element-c: #ededed;
   --secondary-border-c: #dbdbdb;
-  --secondary-lock-font-c: #a3a3a3;
+  --secondary-lock-font-c: #595959;
   --secondary-any-icons-c: #525252;
   --secondary-divider-bg-c: #ededf9;
-  --secondary-link-c: #6d86e4;
-  --secondary-link-hover-c: #5b73bf;
+  --secondary-link-c: #4056b5;
+  --secondary-link-hover-c: #344998;
 
   --accent-red-c: #ec5f6b;
   --accent-red-font-c: #8f454b;
@@ -90,16 +91,17 @@
 
 /* ===== ТЁМНАЯ ТЕМА ===== */
 :root.dark {
-    --background-c: #3a3a3a;
-    --background-main-element-c: #2e2e2e;
-    --background-inner-main-element-c: #252525;
+    --background-c: #181818;
+    --background-main-element-c: #262626;
+    --background-inner-main-element-c: #353535;
 
+    --foreground: #f0f0f0;
     --secondary-font-c: #f0f0f0;
-    --secondary-any-element-c: #363636;
-    --secondary-border-c: #434343;
-    --secondary-lock-font-c: #757575;
+    --secondary-any-element-c: #303030;
+    --secondary-border-c: #505050;
+    --secondary-lock-font-c: #c0c0c0;
     --secondary-any-icons-c: #c9c9c9;
-    --secondary-divider-bg-c: #333339;
+    --secondary-divider-bg-c: #303038;
     --secondary-link-c: #90b3e3;
     --secondary-link-hover-c: #7895bf;
 
@@ -907,7 +909,8 @@
   min-width: 0;
   border-radius: 20px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
-  background-color: var(--background-c);
+  background-color: var(--background-main-element-c);
+  color: var(--secondary-font-c);
   margin-top: 16px;
   margin-left: calc(var(--navbar-width) + 16px);
   margin-right: 16px;
@@ -1183,7 +1186,7 @@
 /* Базовые стили body */
 body {
   background: var(--background-c);
-  color: var(--foreground);
+  color: var(--secondary-font-c);
   font-family: 'Montserrat', Arial, Helvetica, sans-serif;
   padding: 0px;
   margin: 0px;
@@ -1349,7 +1352,7 @@ body {
 
 /* Синий текст при наведении на пункт */
 .navbar-inner-container:hover .navbar-path {
-  color: var(--accent-blue-c);
+  color: var(--accent-blue-font-c);
 }
 
 .theme-aware-logo {
@@ -1369,7 +1372,7 @@ body {
 }
 
 .navbar-theme-toggle:hover .navbar-path {
-  color: var(--accent-blue-c);
+  color: var(--accent-blue-font-c);
 }
 
 .navbar-theme-toggle:hover .navbar-icon-wrap {
@@ -1396,7 +1399,7 @@ body {
 }
 
 .navbar-theme-toggle:hover .navbar-path {
-  color: var(--accent-blue-c);
+  color: var(--accent-blue-font-c);
 }
 
 .navbar-theme-switch {
@@ -1695,7 +1698,7 @@ body {
 }
 
 .segmented-toggle-option-active {
-  color: var(--accent-blue-c);
+  color: var(--accent-blue-font-c);
 }
 
 @media (max-width: 600px) {
@@ -1911,7 +1914,7 @@ body {
 
 .modal-error {
   margin: 12px 0 0;
-  color: var(--accent-red-c);
+  color: var(--accent-red-font-c);
   font-size: var(--font-size-regular);
 }
 
@@ -1971,7 +1974,7 @@ body {
 }
 
 .discipline-action-remove {
-  color: var(--accent-red-c);
+  color: var(--accent-red-font-c);
 }
 
 /* ===== ВЫБОР ПРЕПОДАВАТЕЛЕЙ ===== */
@@ -2023,7 +2026,7 @@ body {
 .teacher-rejected {
   display: block;
   font-size: 12px;
-  color: var(--accent-red-c);
+  color: var(--accent-red-font-c);
 }
 
 /* модалка назначения */
@@ -2042,7 +2045,7 @@ body {
 .assign-warning {
   margin: 8px 0 0;
   font-size: 13px;
-  color: var(--accent-orange-c);
+  color: var(--accent-orange-font-c);
 }
 
 .assign-period {

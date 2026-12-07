@@ -11,6 +11,110 @@
   justify-content: center;
 }
 
+.progressSection {
+  display: grid;
+  gap: 12px;
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid var(--secondary-border-c);
+  border-radius: 10px;
+  background: var(--background-main-element-c);
+}
+
+.progressHeader {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.progressHeader h2,
+.progressHeader p {
+  margin: 0;
+}
+
+.progressHeader h2 {
+  margin-bottom: 4px;
+  font-size: 18px;
+}
+
+.progressHeader h2,
+.summaryHeader h2,
+.summaryEmpty h3 {
+  color: var(--secondary-font-c);
+}
+
+.progressHeader p {
+  color: var(--secondary-lock-font-c);
+}
+
+.progressHeader :global(.dropdown-container) {
+  width: min(420px, 55%);
+  max-width: none;
+}
+
+.progressBody {
+  display: grid;
+  gap: 8px;
+}
+
+.progressBar {
+  position: relative;
+  height: 18px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--secondary-border-c);
+}
+
+.progressSubmitted,
+.progressSigned {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  transition: width 180ms ease;
+}
+
+.progressSubmitted {
+  background: #f59e0b;
+}
+
+.progressSigned {
+  background: #22c55e;
+}
+
+.progressLegend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 20px;
+  font-size: 14px;
+}
+
+.progressLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.progressLegend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.submittedSwatch {
+  background: #f59e0b;
+}
+
+.signedSwatch {
+  background: #22c55e;
+}
+
+.progressUnavailable {
+  margin: 0;
+  color: var(--accent-orange-font-c);
+}
+
 .summarySection {
   padding-top: 16px;
 }
@@ -21,6 +125,12 @@
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 16px;
+}
+
+.summaryActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .summaryHeader h2,
@@ -34,16 +144,38 @@
   color: var(--secondary-lock-font-c);
 }
 
-.integrationNotice,
 .summaryEmpty {
   padding: 16px;
   border: 1px solid var(--secondary-border-c);
   border-radius: 8px;
 }
 
-.integrationNotice {
+.summaryFilters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  margin: 20px 0;
+}
+
+.summaryFilters :global(.dropdown-container) {
+  min-width: 0;
+  max-width: none;
+}
+
+.summarySearch {
+  display: block;
   margin-bottom: 16px;
+}
+
+.summarySearch input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--secondary-border-c);
+  border-radius: 8px;
   background: var(--background-main-element-c);
+  color: var(--secondary-font-c);
+  font: inherit;
 }
 
 .summaryEmpty {
@@ -133,7 +265,7 @@
 
 .error {
   margin-bottom: 12px;
-  color: var(--accent-red-c);
+  color: var(--accent-red-font-c);
 }
 
 .notice {
@@ -207,8 +339,21 @@
     grid-template-columns: 1fr;
   }
 
+  .summaryFilters {
+    grid-template-columns: 1fr;
+  }
+
   .summaryHeader {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .progressHeader {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .progressHeader :global(.dropdown-container) {
+    width: 100%;
   }
 }

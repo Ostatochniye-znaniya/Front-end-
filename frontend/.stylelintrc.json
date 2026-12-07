@@ -13,8 +13,6 @@
         ]
       }
     ],
-    "color-no-invalid-hex": true,
-    "declaration-colon-space-after": "always",
-    "declaration-colon-space-before": "never"
+    "color-no-invalid-hex": true
   }
 }

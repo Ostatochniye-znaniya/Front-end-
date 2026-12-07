@@ -183,7 +183,7 @@ export default function LoginPage() {
               fontSize: "20px",
               fontWeight: 700,
               marginBottom: "10px",
-              color: "var(--main-font-c, #111)",
+              color: "var(--secondary-font-c)",
             }}
           >
             Перенаправление на ЕУЗ...
@@ -277,7 +277,7 @@ export default function LoginPage() {
             style={{ height: "48px", width: "auto" }}
           />
           <div>
-            <h1 style={{ fontSize: "22px", fontWeight: 700, margin: 0, color: "var(--main-font-c, #111)" }}>
+            <h1 style={{ fontSize: "22px", fontWeight: 700, margin: 0, color: "var(--secondary-font-c)" }}>
               Авторизация в системе
             </h1>
             <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "var(--brand-main-c, #0066cc)", fontWeight: 600 }}>
@@ -336,7 +336,7 @@ export default function LoginPage() {
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
-                  <span style={{ fontSize: "15px", fontWeight: 700, color: "var(--main-font-c, #0f172a)" }}>
+                  <span style={{ fontSize: "15px", fontWeight: 700, color: "var(--secondary-font-c)" }}>
                     {item.role}
                   </span>
                   <span
@@ -407,7 +407,7 @@ export default function LoginPage() {
               borderRadius: "10px",
               padding: "8px 14px",
               fontSize: "13px",
-              color: "var(--main-font-c, #334155)",
+              color: "var(--secondary-font-c)",
               cursor: "pointer",
               fontWeight: 500,
             }}
