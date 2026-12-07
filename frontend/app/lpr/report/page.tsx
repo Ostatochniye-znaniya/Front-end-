@@ -238,7 +238,7 @@ export default function LprReportPage() {
   };
 
   const visibleSummaryItems = summaryItems.filter(report =>
-    `${report.fileName} ${report.facultyName} ${report.period}`
+    `${report.fileName} ${report.period}`
       .toLocaleLowerCase("ru-RU")
       .includes(summarySearch.trim().toLocaleLowerCase("ru-RU")));
   const summaryQueryKey = JSON.stringify([summarySemester, reload]);
@@ -373,7 +373,7 @@ export default function LprReportPage() {
             aria-label="Поиск по сводным отчётам"
             value={summarySearch}
             onChange={event => setSummarySearch(event.target.value)}
-            placeholder="Поиск по названию, факультету или периоду"
+            placeholder="Поиск по названию или периоду"
           />
         </label>
         {summaryLoading ? <p className={styles.empty}>Загрузка сводных отчётов…</p> :
@@ -387,15 +387,11 @@ export default function LprReportPage() {
           ) : (
             <div className="table-wrapper">
               <table className="table-container" style={{ width: "100%" }}>
-                <thead><tr><th>Название</th><th>Факультет / институт</th><th>Период</th>
-                  <th>Группы</th><th>Обучающиеся</th><th>Сформирован</th><th>Файл</th></tr></thead>
+                <thead><tr><th>Название</th><th>Период</th><th>Сформирован</th><th>Файл</th></tr></thead>
                 <tbody>{visibleSummaryItems.map(report => (
                   <tr key={report.id}>
                     <td>{report.fileName.replace(/\.pdf$/i, "").replaceAll("_", " ")}</td>
-                    <td>{report.facultyName}</td>
                     <td>{report.period}</td>
-                    <td>{report.groupCount}</td>
-                    <td>{report.studentCount}</td>
                     <td>{new Date(report.createdAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}</td>
                     <td><Button
                       color={`btn-blue ${styles.button}`}
