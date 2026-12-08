@@ -128,7 +128,9 @@ jobs:
           cp nginx.conf deploy-package/
           cp -r frontend deploy-package/
 
-          cat > deploy-package/.env <<EOF
+          # Кавычки в 'EOF' обязательны: иначе bash раскрывает $ в значениях
+          # (при set -u это падало с "unbound variable").
+          cat > deploy-package/.env <<'EOF'
           PROJECT_NAME=${{ env.PROJECT_NAME }}
           ENVIRONMENT=${{ steps.vars.outputs.environment }}
           NODE_ENV=${{ steps.vars.outputs.environment }}
@@ -146,7 +148,9 @@ jobs:
           cd ..
 
           echo "✅ deploy.tar.gz: $(du -h deploy.tar.gz | cut -f1)"
-          tar -tzf deploy.tar.gz | head -20
+          # sed вместо head: head закрывает пайп и tar падает с SIGPIPE
+          # (при pipefail это валит весь шаг).
+          tar -tzf deploy.tar.gz | sed -n '1,20p'
 
       - name: Upload package to server
         if: env.DEPLOY_ACTION == 'deploy'
@@ -215,23 +219,30 @@ jobs:
       - name: Health check
         run: |
           set -euo pipefail
-          URL="${{ steps.vars.outputs.health_url }}"
-          echo "🔍 Проверка $URL"
+          HOST="${{ steps.vars.outputs.server_host }}"
+          # nginx в этом проекте срезает префикс /csh (location /csh/ →
+          # proxy_pass ...:3000/), поэтому корень и /csh/ проверяем оба:
+          # какой-то из маршрутов обязан отдать приложение.
+          URLS=("http://$HOST/" "http://$HOST/csh/")
+          echo "🔍 Проверка: ${URLS[*]}"
 
-          code="000"
+          last=""
           for attempt in $(seq 1 24); do
-            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$URL" || echo 000)"
-            case "$code" in
-              200|204|301|302|307|308)
-                echo "✅ Сайт доступен (HTTP $code, попытка $attempt)"
-                exit 0
-                ;;
-            esac
-            echo "… HTTP $code, повтор через 5 с ($attempt/24)"
+            for url in "${URLS[@]}"; do
+              code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url" || echo 000)"
+              case "$code" in
+                200|204|301|302|307|308)
+                  echo "✅ Сайт доступен: $url (HTTP $code, попытка $attempt)"
+                  exit 0
+                  ;;
+              esac
+              last="HTTP $code — $url"
+            done
+            echo "… $last, повтор через 5 с ($attempt/24)"
             sleep 5
           done
 
-          echo "::error::Сайт не отвечает по $URL (последний код: $code)"
+          echo "::error::Сайт не отвечает ($last)"
           exit 1
 
       - name: Diagnostics on failure

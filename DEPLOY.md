@@ -112,8 +112,14 @@ cd /home/oz-admin/csh/frontend
 ./deploy.sh status
 docker logs -f nextjs-app
 docker logs -f nginx-proxy
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/csh/
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/          # через nginx
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/csh  # напрямую в контейнер
 ```
+
+Важно: nginx в этом проекте срезает префикс (`location /csh/` →
+`proxy_pass http://nextjs:3000/`), а Next.js работает с `basePath: '/csh'`.
+Поэтому внешний health check проверяет оба адреса — `/` и `/csh/` —
+и достаточно, чтобы приложение ответило на любой из них.
 
 ## Что осталось за рамками
 
