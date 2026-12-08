@@ -66,7 +66,7 @@ jobs:
             PROJECT_DIR="${{ vars.PROD_PROJECT_DIR }}"
             NETWORK_NAME="${{ vars.PROD_NETWORK_NAME }}"
             DEFAULT_DIR="/home/oz-admin/csh/frontend"
-            COMPOSE_FILE="docker-compose.dev.yml"
+            COMPOSE_FILE="docker-compose.yml"
           else
             ENVIRONMENT="dev"
             SERVER_HOST="${{ vars.DEV_SERVER_HOST }}"
@@ -75,7 +75,7 @@ jobs:
             PROJECT_DIR="${{ vars.DEV_PROJECT_DIR }}"
             NETWORK_NAME="${{ vars.DEV_NETWORK_NAME }}"
             DEFAULT_DIR="/home/oz-admin/csh/frontend"
-            COMPOSE_FILE="docker-compose.dev.yml"
+            COMPOSE_FILE="docker-compose.yml"
           fi
 
           if [ -z "$NETWORK_NAME" ]; then NETWORK_NAME="app-network"; fi
@@ -122,20 +122,13 @@ jobs:
           set -euo pipefail
           mkdir -p deploy-package
 
+          # compose/nginx/.env на сервере свои (проект front-<INSTANCE>,
+          # шаблон nginx, внешняя сеть backend). Поэтому в пакет едут только
+          # исходники для сборки и сам deploy.sh — серверную конфигурацию
+          # деплой не перезаписывает.
           echo "📦 Копирование файлов..."
-          cp "${{ steps.vars.outputs.compose_file }}" deploy-package/
           cp deploy.sh deploy-package/
-          cp nginx.conf deploy-package/
           cp -r frontend deploy-package/
-
-          # Кавычки в 'EOF' обязательны: иначе bash раскрывает $ в значениях
-          # (при set -u это падало с "unbound variable").
-          cat > deploy-package/.env <<'EOF'
-          PROJECT_NAME=${{ env.PROJECT_NAME }}
-          ENVIRONMENT=${{ steps.vars.outputs.environment }}
-          NODE_ENV=${{ steps.vars.outputs.environment }}
-          NETWORK_NAME=${{ steps.vars.outputs.network_name }}
-          EOF
 
           # В пакет не кладём объекты сборки и .git — раньше архив был толще
           # и дольше ехал по scp.

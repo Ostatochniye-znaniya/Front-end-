@@ -66,6 +66,13 @@ GIT_SHA="${GIT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || true)}"
 # Сервис приложения в compose (его образ переключается при деплое).
 APP_SERVICE="${APP_SERVICE:-nextjs}"
 
+# На сервере compose/nginx/.env управляются отдельно (проект front-<INSTANCE>,
+# шаблон nginx, свои сети). Поэтому по умолчанию они НЕ перезаписываются:
+# деплой только собирает образ и подменяет его через override-файл.
+USE_SERVER_CONFIG="${USE_SERVER_CONFIG:-true}"
+SERVER_COMPOSE_FILE="${SERVER_COMPOSE_FILE:-docker-compose.yml}"
+OVERRIDE_FILE="$STATE_DIR/image-override.yml"
+
 SRC="$ROOT"
 STAGING=""
 COMPOSE_CMD=()
@@ -108,6 +115,9 @@ usage() {
 }
 
 file_hash() {
+    if [ ! -f "$1" ]; then
+        return 0
+    fi
     if command -v sha256sum >/dev/null 2>&1; then
         sha256sum "$1" 2>/dev/null | cut -d' ' -f1
     elif command -v shasum >/dev/null 2>&1; then
@@ -191,6 +201,15 @@ prepare_source() {
 }
 
 detect_compose_file() {
+    if [ "$USE_SERVER_CONFIG" = "true" ]; then
+        COMPOSE_FILE="${COMPOSE_FILE:-$SERVER_COMPOSE_FILE}"
+        if [ ! -f "$ROOT/$COMPOSE_FILE" ]; then
+            die "На сервере нет $ROOT/$COMPOSE_FILE (ожидается серверный compose). Задайте DEPLOY_COMPOSE_FILE или SERVER_COMPOSE_FILE."
+        fi
+        info "Compose-файл (серверный): $COMPOSE_FILE"
+        return 0
+    fi
+
     if [ -n "$COMPOSE_FILE" ]; then
         [ -f "$SRC/$COMPOSE_FILE" ] || die "Compose-файл не найден: $COMPOSE_FILE"
     elif [ -f "$SRC/docker-compose.dev.yml" ]; then
@@ -205,19 +224,46 @@ detect_compose_file() {
 }
 
 detect_project_name() {
+    local base="$SRC"
+    if [ "$USE_SERVER_CONFIG" = "true" ]; then
+        base="$ROOT"
+    fi
+
     if [ -n "${COMPOSE_PROJECT_NAME:-}" ]; then
         PROJECT_NAME="$COMPOSE_PROJECT_NAME"
         info "Compose-проект: $PROJECT_NAME (из COMPOSE_PROJECT_NAME)"
         return
     fi
 
-    local from_file=""
-    from_file="$(awk '/^name:[[:space:]]*/{sub(/^name:[[:space:]]*/, ""); print; exit}' "$SRC/$COMPOSE_FILE" 2>/dev/null | tr -d "\"'\r")"
-    PROJECT_NAME="${from_file:-$(basename "$ROOT")}"
+    local raw="" resolved="" candidate=""
+    raw="$(awk '/^name:[[:space:]]*/{sub(/^name:[[:space:]]*/, ""); print; exit}' "$base/$COMPOSE_FILE" 2>/dev/null | tr -d "\"'\r")"
+
+    # Имя вида front-${INSTANCE} подставляет сам compose из .env.
+    if printf '%s' "$raw" | grep -q '\${'; then
+        resolved="$( ( cd "$base" && "${COMPOSE_CMD[@]}" -f "$base/$COMPOSE_FILE" config 2>/dev/null ) \
+            | awk '/^name:[[:space:]]*/{sub(/^name:[[:space:]]*/, ""); print; exit}' | tr -d "\"'\r")"
+    fi
+
+    candidate="${resolved:-$raw}"
+    if [ -z "$candidate" ] || printf '%s' "$candidate" | grep -q '\${'; then
+        candidate="$(basename "$ROOT")"
+    fi
+
+    # compose требует: [a-z0-9][a-z0-9_-]*
+    PROJECT_NAME="$(printf '%s' "$candidate" | tr '[:upper:]' '[:lower:]' \
+        | sed 's/^[^a-z0-9]*//; s/[^a-z0-9_-]/-/g')"
+    if [ -z "$PROJECT_NAME" ]; then
+        PROJECT_NAME="frontend"
+    fi
     info "Compose-проект: $PROJECT_NAME"
 }
 
 detect_network() {
+    if [ "$USE_SERVER_CONFIG" = "true" ]; then
+        info "Docker-сеть: описана в серверном compose (internal + external backend)"
+        return 0
+    fi
+
     local raw="" default=""
 
     raw="$(awk '
@@ -239,6 +285,9 @@ detect_network() {
 }
 
 ensure_network() {
+    if [ "$USE_SERVER_CONFIG" = "true" ] || [ -z "$NETWORK_NAME" ]; then
+        return 0
+    fi
     if docker network inspect "$NETWORK_NAME" >/dev/null 2>&1; then
         ok "Сеть $NETWORK_NAME уже существует"
         return 0
@@ -260,9 +309,14 @@ resolve_image() {
 }
 
 validate_compose() {
+    local base="$SRC"
+    if [ "$USE_SERVER_CONFIG" = "true" ]; then
+        base="$ROOT"
+    fi
+
     log "Проверка compose-конфигурации"
-    ( cd "$SRC" && APP_IMAGE="$APP_IMAGE" NETWORK_NAME="$NETWORK_NAME" \
-        "${COMPOSE_CMD[@]}" -f "$SRC/$COMPOSE_FILE" -p "$PROJECT_NAME" config -q ) \
+    ( cd "$base" && APP_IMAGE="$APP_IMAGE" \
+        "${COMPOSE_CMD[@]}" -f "$base/$COMPOSE_FILE" -p "$PROJECT_NAME" config -q ) \
         || die "Compose-конфигурация невалидна (проверьте .env и compose-файл)"
     ok "Конфигурация валидна"
 }
@@ -341,8 +395,14 @@ publish_config() {
     fi
     log "Публикация конфигурации в $ROOT"
 
+    local files=("$COMPOSE_FILE" nginx.conf .env deploy.sh)
+    if [ "$USE_SERVER_CONFIG" = "true" ]; then
+        # compose/nginx/.env на сервере свои — не перезаписываем
+        files=(deploy.sh)
+    fi
+
     local f dst tmp
-    for f in "$COMPOSE_FILE" nginx.conf .env deploy.sh; do
+    for f in "${files[@]}"; do
         [ -f "$SRC/$f" ] || continue
         dst="$ROOT/$f"
         tmp="$STATE_DIR/.publish.$$.$RANDOM"
@@ -355,9 +415,33 @@ publish_config() {
     done
 }
 
+# Override-файл: подменяет только образ сервиса, остальная конфигурация —
+# серверная. Так деплой не затирает вручную настроенные compose/nginx.
+write_override() {
+    local image="$1"
+    mkdir -p "$STATE_DIR"
+    {
+        echo "# Сгенерировано deploy.sh: подменяем только образ"
+        echo "services:"
+        echo "  $APP_SERVICE:"
+        echo "    image: \"$image\""
+    } > "$OVERRIDE_FILE"
+}
+
 up_stack() {
     local image="${1:-$APP_IMAGE}"
     local extra=()
+    local files=(-f "$COMPOSE_FILE")
+    local envs=(APP_IMAGE="$image")
+
+    if [ "$USE_SERVER_CONFIG" = "true" ]; then
+        write_override "$image"
+        files+=(-f "$OVERRIDE_FILE")
+    fi
+
+    if [ -n "$NETWORK_NAME" ]; then
+        envs+=(NETWORK_NAME="$NETWORK_NAME")
+    fi
 
     if compose_supports_wait; then
         extra+=(--wait)
@@ -366,7 +450,7 @@ up_stack() {
         fi
     fi
 
-    APP_IMAGE="$image" NETWORK_NAME="$NETWORK_NAME" "${COMPOSE_CMD[@]}" -f "$COMPOSE_FILE" -p "$PROJECT_NAME" \
+    env "${envs[@]}" "${COMPOSE_CMD[@]}" "${files[@]}" -p "$PROJECT_NAME" \
         up -d --no-build --remove-orphans "${extra[@]}"
 }
 
@@ -593,10 +677,18 @@ cmd_rollback() {
 
     [ -d "$PREV_DIR" ] || die "Нет сохранённого предыдущего состояния ($PREV_DIR)"
 
-    COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-docker-compose.dev.yml}"
-    [ -f "$ROOT/$COMPOSE_FILE" ] || COMPOSE_FILE="docker-compose.dev.yml"
+    if [ "$USE_SERVER_CONFIG" = "true" ]; then
+        COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-$SERVER_COMPOSE_FILE}"
+        [ -f "$ROOT/$COMPOSE_FILE" ] || die "На сервере нет $ROOT/$COMPOSE_FILE"
+    else
+        COMPOSE_FILE="${DEPLOY_COMPOSE_FILE:-docker-compose.dev.yml}"
+        [ -f "$ROOT/$COMPOSE_FILE" ] || COMPOSE_FILE="docker-compose.dev.yml"
+    fi
 
     restore_previous_files
+    if [ "$USE_SERVER_CONFIG" = "true" ] && [ -f "$ROOT/$SERVER_COMPOSE_FILE" ]; then
+        COMPOSE_FILE="$SERVER_COMPOSE_FILE"
+    fi
 
     # Имя сети и ревизия берутся из состояния: в compose оно может быть
     # записано как ${NETWORK_NAME:-...}, и без этого откат ушёл бы в сеть
