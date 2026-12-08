@@ -5,3 +5,8 @@ frontend/css.d.ts
 .env
 yarn.lock
 screenshots/
+
+# Деплой: состояние и временные файлы
+.deploy/
+deploy-package/
+deploy.tar.gz
