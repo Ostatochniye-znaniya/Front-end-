@@ -1,24 +1,41 @@
-FROM node:20-alpine AS builder
+# syntax=docker/dockerfile:1
 
+# --- Stage 1: зависимости ---------------------------------------------------
+# Отдельный слой: `npm ci` переиспользуется, пока не изменился package-lock.
+FROM node:20-alpine AS deps
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 
-COPY package*.json ./
-RUN npm ci
-
+# --- Stage 2: сборка --------------------------------------------------------
+FROM node:20-alpine AS builder
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
+# --- Stage 3: runtime -------------------------------------------------------
+# next.config.ts уже содержит output: 'standalone', поэтому в образ попадает
+# только собранный сервер и минимальный набор node_modules, а не весь
+# node_modules (~500 МБ). Образ меньше и стартует заметно быстрее.
 FROM node:20-alpine AS runner
-
 WORKDIR /app
 
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3000 \
+    HOSTNAME=0.0.0.0
+
+RUN addgroup -g 1001 -S nodejs \
+    && adduser -S nextjs -u 1001
 
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./package.json
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+
+USER nextjs
 
 EXPOSE 3000
 
-CMD ["npm", "run", "start"]
+CMD ["node", "server.js"]

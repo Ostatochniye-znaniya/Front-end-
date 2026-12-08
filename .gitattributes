@@ -1,0 +1,6 @@
+# Shell-скрипты и конфиги должны попадать на сервер с LF: CRLF ломает
+# shebang deploy.sh и директивы nginx.
+* text=auto
+*.sh text eol=lf
+*.yml text eol=lf
+*.conf text eol=lf
