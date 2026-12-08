@@ -1,7 +1,8 @@
-version: '3.8'
-
 services:
   nextjs:
+    # Тег задаёт deploy.sh (knowledgeapp-frontend:<sha>); локально — :local,
+    # тогда образ собирается через `build`.
+    image: ${APP_IMAGE:-knowledgeapp-frontend:local}
     build: ./frontend
     container_name: nextjs-app
     restart: always
@@ -12,12 +13,14 @@ services:
       - "3000"
     networks:
       - app-network
-    # Добавьте healthcheck
+    # Приложение живёт под basePath=/csh, поэтому проверяем именно /csh
+    # (запрос на `/` отдаёт 404) и принимаем любой не-5xx ответ.
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/csh').then((r) => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 12
+      start_period: 20s
 
   nginx:
     image: nginx:alpine
