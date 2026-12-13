@@ -8,7 +8,24 @@
   margin-right: auto;
 }
 
-.tabs {
-  display: flex;
-  justify-content: center;
+.approved,
+.pending {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.approved {
+  color: #16704c;
+}
+
+.pending {
+  color: #905808;
+}
+
+:global(:root.dark) .approved {
+  color: #87e9bd;
+}
+
+:global(:root.dark) .pending {
+  color: #ffce90;
 }

@@ -5,7 +5,7 @@ import MiniAlert from "@/components/alert/MiniAlert";
 import Modal from "@/components/modal/Modal";
 import {
   formatOrderAcademicYear, formatOrderDate, formatOrderSemester, formatOrderStatus,
-  getOrderDetails, getOrderDownloadName, getOrderFile, signOrder, type OrderDetails, type OrderEssentials,
+  getOrderDetails, getOrderDownloadName, getOrderFile, approveOrder, type OrderDetails,
 } from "@/services/orders";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./OrderDetailsModal.module.css";
@@ -21,27 +21,22 @@ function fileSizeLabel(bytes: number): string {
     + (megabytes ? " МБ" : " КБ");
 }
 
-export default function OrderDetailsModal({ order, onClose, onSigned }: {
-  order: OrderEssentials;
+export default function OrderDetailsModal({ id, onClose, onApproved }: {
+  id: number;
   onClose: () => void;
-  onSigned?: (order: OrderDetails) => void;
+  onApproved?: (order: OrderDetails) => void;
 }) {
   const content = useRef<HTMLDivElement>(null);
   const [details, setDetails] = useState<OrderDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(true);
   const [detailsError, setDetailsError] = useState<string | null>(null);
   const [detailsAttempt, setDetailsAttempt] = useState(0);
-  const [file, setFile] = useState<Blob | null>(null);
-  const [fileLoading, setFileLoading] = useState(true);
-  const [fileError, setFileError] = useState<string | null>(null);
-  const [fileAttempt, setFileAttempt] = useState(0);
-  const signing = useRef(false);
-  const [isSigning, setIsSigning] = useState(false);
-  const [signError, setSignError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    void getOrderDetails(order.id, controller.signal).then((result) => {
+    void getOrderDetails(id, controller.signal).then((result) => {
       if (!controller.signal.aborted) setDetails(result);
     }).catch((caught: unknown) => {
       if (!controller.signal.aborted) setDetailsError(caught instanceof Error ? caught.message : "Не удалось загрузить реквизиты");
@@ -49,20 +44,7 @@ export default function OrderDetailsModal({ order, onClose, onSigned }: {
       if (!controller.signal.aborted) setDetailsLoading(false);
     });
     return () => controller.abort();
-  }, [order.id, detailsAttempt]);
-
-  useEffect(() => {
-    if (isSigning) return;
-    const controller = new AbortController();
-    void getOrderFile(order.id, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setFile(result);
-    }).catch((caught: unknown) => {
-      if (!controller.signal.aborted) setFileError(caught instanceof Error ? caught.message : "Не удалось загрузить PDF");
-    }).finally(() => {
-      if (!controller.signal.aborted) setFileLoading(false);
-    });
-    return () => controller.abort();
-  }, [order.id, fileAttempt, isSigning]);
+  }, [id, detailsAttempt]);
 
   useEffect(() => {
     const containFocus = (event: KeyboardEvent) => {
@@ -85,67 +67,52 @@ export default function OrderDetailsModal({ order, onClose, onSigned }: {
     return () => document.removeEventListener("keydown", containFocus);
   }, []);
 
-  const download = () => {
-    if (!file) return;
+  const download = async (order: OrderDetails) => {
+    const file = await getOrderFile(order.id);
     const objectUrl = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = objectUrl;
-    link.download = getOrderDownloadName((details ?? order).number, file.type);
+    link.download = getOrderDownloadName(order.number ?? formatOrderDate(order.orderDate), file.type);
     document.body.appendChild(link);
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
   };
 
-  const info = details ?? order;
-  const statusLabel = formatOrderStatus(info.status);
-  const handleClose = () => { if (!signing.current) onClose(); };
-  const sign = async () => {
-    if (signing.current) return;
-    signing.current = true; setIsSigning(true); setSignError(null);
-    // Прерываем старый GET файла: после подписания нужен PDF с присвоенным номером.
-    setFile(null); setFileLoading(true); setFileError(null);
+  const approved = details?.status === "issued";
+  const handleClose = () => { if (!busy) onClose(); };
+  const handleAction = async () => {
+    if (!details || busy) return;
+    setBusy(true);
+    setActionError(null);
     try {
-      const issued = await signOrder(order.id);
-      setDetails(issued); setDetailsError(null); setDetailsLoading(false);
-      setDetailsAttempt((attempt) => attempt + 1);
-      setFile(null); setFileLoading(true); setFileError(null); setFileAttempt((attempt) => attempt + 1);
-      onSigned?.(issued);
+      if (approved) {
+        await download(details);
+      } else {
+        const updated = await approveOrder(id);
+        setDetails(updated);
+        onApproved?.(updated);
+      }
     } catch (caught) {
-      setSignError(caught instanceof Error ? caught.message : "Не удалось подписать приказ");
-      setDetailsLoading(true); setDetailsAttempt((attempt) => attempt + 1);
-      setFileAttempt((attempt) => attempt + 1);
+      setActionError(caught instanceof Error ? caught.message : "Не удалось выполнить действие");
     } finally {
-      signing.current = false; setIsSigning(false);
+      setBusy(false);
     }
   };
+
   return (
-    <Modal open onClose={handleClose} title={info.number ? statusLabel + " № " + info.number : "Черновик без номера"}
+    <Modal open onClose={handleClose} title={details?.number ? "Приказ № " + details.number : "Сводка приказа"}
       footer={
         <div className={styles.footerActions}>
-          <button type="button" className="modal-cancel" disabled={isSigning} onClick={handleClose}>Закрыть</button>
-          {info.status === "draft" && <Button title={isSigning ? "Подписание..." : "Подписать"}
-            color="btn-blue" disabled={isSigning || detailsLoading || !details} onClick={() => void sign()} />}
-          {fileError && <Button title="Повторить загрузку PDF" color="btn-blue" disabled={isSigning} onClick={() => {
-            setFileError(null); setFileLoading(true); setFileAttempt((attempt) => attempt + 1);
-          }} />}
-          <Button title={fileLoading ? "Загрузка PDF..." : "Скачать " + (info.status === "draft" ? "черновик" : "приказ")}
-            color="btn-green" disabled={isSigning || fileLoading || !file} onClick={download} />
+          {actionError && <div role="alert"><MiniAlert type="error" text={actionError} /></div>}
+          <button type="button" className="modal-cancel" disabled={busy} onClick={handleClose}>Закрыть</button>
+          {details && <Button title={approved
+            ? (busy ? "Загрузка..." : "Скачать приказ")
+            : (busy ? "Одобрение..." : "Одобрить")}
+            color={approved ? "btn-blue" : "btn-green"} disabled={busy} onClick={() => void handleAction()} />}
         </div>
       }>
-      <div ref={content} className={styles.content} aria-busy={detailsLoading || fileLoading}>
-        <section className={styles.section}>
-          <h3>Реквизиты документа</h3>
-          <dl className={styles.summary}>
-            <InfoRow label="Название">{info.name}</InfoRow>
-            <InfoRow label="Статус">{statusLabel}</InfoRow>
-            <InfoRow label="Дата приказа">{formatOrderDate(info.orderDate)}</InfoRow>
-            <InfoRow label="Учебный год">{formatOrderAcademicYear(info.semester)}</InfoRow>
-            <InfoRow label="Семестр">{formatOrderSemester(info.semester)}</InfoRow>
-            <InfoRow label="Начало общего периода мероприятий">{formatOrderDate(info.testingStartDate)}</InfoRow>
-            <InfoRow label="Окончание общего периода мероприятий">{formatOrderDate(info.testingEndDate)}</InfoRow>
-          </dl>
-        </section>
+      <div ref={content} className={styles.content} aria-busy={detailsLoading || busy}>
         {detailsLoading && <p role="status">Загрузка остальных реквизитов...</p>}
         {detailsError && <div role="alert">
           <MiniAlert type="error" text={detailsError} />
@@ -154,6 +121,20 @@ export default function OrderDetailsModal({ order, onClose, onSigned }: {
           }} />
         </div>}
         {details && <>
+          <MiniAlert type={approved ? "success" : "info"} text={approved
+            ? "Приказ одобрен. Скачайте PDF для подписания и регистрации в системе документооборота вуза."
+            : "Проверьте данные. Одобрение запустит подбор групп на текущий семестр и откроет скачивание PDF."} />
+          <section className={styles.section}>
+            <h3>Реквизиты документа</h3>
+            <dl className={styles.summary}>
+              <InfoRow label="Название">{details.name}</InfoRow>
+              <InfoRow label="Статус">{formatOrderStatus(details.status)}</InfoRow>
+              <InfoRow label="Дата приказа">{formatOrderDate(details.orderDate)}</InfoRow>
+              <InfoRow label="Учебный год">{formatOrderAcademicYear(details.semester)}</InfoRow>
+              <InfoRow label="Семестр">{formatOrderSemester(details.semester)}</InfoRow>
+              <InfoRow label="Общий период мероприятий">{formatOrderDate(details.testingStartDate)} — {formatOrderDate(details.testingEndDate)}</InfoRow>
+            </dl>
+          </section>
           <section className={styles.section}>
             <h3>Ответственные и сроки отчётов</h3>
             <dl className={styles.summary}>
@@ -187,8 +168,6 @@ export default function OrderDetailsModal({ order, onClose, onSigned }: {
             </dl>
           </section>
         </>}
-        {signError && <div role="alert"><MiniAlert type="error" text={signError} /></div>}
-        {fileError && <div role="alert"><MiniAlert type="error" text={fileError} /></div>}
       </div>
     </Modal>
   );

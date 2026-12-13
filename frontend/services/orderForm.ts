@@ -1,6 +1,6 @@
 import type { CreateOrderRequest, OrderSemester } from "./orders";
 
-type OrderFormRequest = Omit<CreateOrderRequest, "status">;
+type OrderFormRequest = CreateOrderRequest;
 export type OrderFormValues = { [Key in Exclude<keyof OrderFormRequest, "requiresPaperReports">]: string }
   & { requiresPaperReports: boolean };
 export type OrderFormField = keyof OrderFormValues;

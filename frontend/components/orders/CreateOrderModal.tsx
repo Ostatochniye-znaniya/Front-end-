@@ -4,7 +4,7 @@ import MiniAlert from "@/components/alert/MiniAlert";
 import Modal from "@/components/modal/Modal";
 import {
   formatOrderAcademicYear, formatOrderSemester, getOrderSemesters,
-  type CreateOrderRequest, type OrderSemester, type OrderStatus,
+  type CreateOrderRequest, type OrderSemester,
 } from "@/services/orders";
 import {
   emptyOrderForm, nextOrderFieldIndex, ORDER_FORM_DATE_RANGES, ORDER_FORM_FIELDS, ORDER_TEXT_LIMITS,
@@ -23,8 +23,8 @@ const rangesByStart = new Map<OrderFormField, (typeof ORDER_FORM_DATE_RANGES)[nu
 
 export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
   onClose: () => void;
-  onSubmit: (request: CreateOrderRequest) => Promise<void>;
-  onCreated?: (status: OrderStatus) => void;
+  onSubmit: (request: CreateOrderRequest) => Promise<number>;
+  onCreated: (id: number) => void;
 }) {
   const formId = useId();
   const hintId = useId();
@@ -32,8 +32,7 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
   const table = useRef<HTMLTableElement>(null);
   const submitting = useRef(false);
   const [values, setValues] = useState(emptyOrderForm);
-  const [submittingStatus, setSubmittingStatus] = useState<OrderStatus | null>(null);
-  const isSubmitting = submittingStatus !== null;
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [invalidField, setInvalidField] = useState<OrderFormField | null>(null);
   const [semesters, setSemesters] = useState<OrderSemester[]>([]);
@@ -107,7 +106,7 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
     next.scrollIntoView({ block: "nearest" });
   };
 
-  const submitOrder = async (status: OrderStatus) => {
+  const submitOrder = async () => {
     if (submitting.current || !canSubmit) return;
     const result = validateOrderForm(values, semesters);
     if (!result.ok) {
@@ -117,23 +116,23 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
       return;
     }
     submitting.current = true;
-    setSubmittingStatus(status);
+    setIsSubmitting(true);
     setError(null);
     setInvalidField(null);
     try {
-      await onSubmit({ ...result.request, status });
-      onCreated?.(status);
+      const id = await onSubmit(result.request);
+      onCreated(id);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Не удалось сформировать документ");
     } finally {
       submitting.current = false;
-      setSubmittingStatus(null);
+      setIsSubmitting(false);
     }
   };
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void submitOrder("issued");
+    void submitOrder();
   };
 
   const renderField = (field: InputField, accessibleLabel?: string) => {
@@ -175,12 +174,8 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
       footer={
         <div className={styles.footerActions}>
           <button type="button" className="modal-cancel" disabled={isSubmitting} onClick={handleClose}>Отмена</button>
-          <button type="button" className="btn btn-blue" disabled={isSubmitting || !canSubmit}
-            onClick={() => void submitOrder("draft")}>
-            {submittingStatus === "draft" ? "Формирование..." : "Сформировать черновик"}
-          </button>
           <button type="submit" form={formId} className="btn btn-green" disabled={isSubmitting || !canSubmit}>
-            {submittingStatus === "issued" ? "Формирование..." : "Сформировать приказ"}
+            {isSubmitting ? "Сохранение..." : "Сохранить и проверить"}
           </button>
         </div>
       }>
@@ -194,8 +189,8 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
           }
         }}>
         <p className={styles.hint} id={hintId}>
-          Номер будет присвоен автоматически при выпуске приказа. Черновик сохраняется без номера.
-          <br />Tab / Shift+Tab — по полям по кругу · Ctrl+Enter — сформировать · Esc — закрыть
+          После сохранения проверьте сводку. Одобрить приказ можно только на текущий семестр.
+          <br />Tab / Shift+Tab — по полям по кругу · Ctrl+Enter — сохранить · Esc — закрыть
         </p>
         {error && <div role="alert"><MiniAlert type="error" text={error} /></div>}
         {loadingSemesters && <p className={styles.hint} role="status">Загрузка справочника семестров...</p>}

@@ -3,24 +3,6 @@
   flex-wrap: wrap;
 }
 
-.pageHeader :global(.btn) {
-  margin-inline-start: auto;
-}
-
-.historyImport {
-  display: grid;
-  gap: 16px;
-  overflow-wrap: anywhere;
-}
-
-.historyTemplate {
-  justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  text-decoration: none;
-}
-
 .start {
   display: flex;
   flex-direction: column;

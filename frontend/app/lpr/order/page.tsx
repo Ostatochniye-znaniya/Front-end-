@@ -6,46 +6,40 @@ import CreateOrderModal from "@/components/orders/CreateOrderModal";
 import OrderDetailsModal from "@/components/orders/OrderDetailsModal";
 import Search from "@/components/search/Search";
 import Table, { type Column } from "@/components/table/Table";
-import SegmentedToggle from "@/components/toggle/SegmentedToggle";
 import {
-  createOrder, formatOrderAcademicYear, formatOrderDate, formatOrderSemester, getOrders,
-  type OrderEssentials, type OrderStatus,
+  createOrder, formatOrderDate, formatOrderSemester, getOrders,
+  formatOrderStatus, type OrderEssentials,
 } from "@/services/orders";
 import { matchesOrderNumber } from "@/services/orderForm";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import styles from "./page.module.css";
 
-const ORDER_TABS = [
-  { value: "orders", label: "Приказы" },
-  { value: "drafts", label: "Черновики" },
-];
-
 const orderColumns: Column<OrderEssentials>[] = [
-  { header: "№", accessor: (order) => order.number ?? "Без номера" },
-  { header: "Название", accessor: "name" },
-  { header: "Учебный год", accessor: (order) => formatOrderAcademicYear(order.semester) },
+  { header: "Дата приказа", accessor: (order) => formatOrderDate(order.orderDate) },
+  { header: "Название", accessor: (order) => order.number ? `№ ${order.number} · ${order.name}` : order.name },
   { header: "Семестр", accessor: (order) => formatOrderSemester(order.semester) },
   { header: "Начало тестирования", accessor: (order) => formatOrderDate(order.testingStartDate) },
   { header: "Окончание тестирования", accessor: (order) => formatOrderDate(order.testingEndDate) },
+  { header: "Статус", accessor: (order) => (
+    <span className={order.status === "issued" ? styles.approved : styles.pending}>{formatOrderStatus(order.status)}</span>
+  ) },
 ];
 
 export default function LprOrderPage() {
   const [searchValue, setSearchValue] = useState("");
-  const [showOrders, setShowOrders] = useState(true);
-  const activeStatus: OrderStatus = showOrders ? "issued" : "draft";
-  const [selectedOrder, setSelectedOrder] = useState<OrderEssentials | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [orders, setOrders] = useState<OrderEssentials[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reloadVersion, setReloadVersion] = useState(0);
-  const closeOrderDetails = useCallback(() => setSelectedOrder(null), []);
+  const closeOrderDetails = useCallback(() => setSelectedId(null), []);
   const closeCreateModal = useCallback(() => setIsCreateOpen(false), []);
 
   useEffect(() => {
     const controller = new AbortController();
-    void getOrders(controller.signal, activeStatus).then((result) => {
+    void getOrders(controller.signal).then((result) => {
       if (!controller.signal.aborted) setOrders(result);
     }).catch((caught: unknown) => {
       if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "Не удалось загрузить приказы");
@@ -53,7 +47,7 @@ export default function LprOrderPage() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [reloadVersion, activeStatus]);
+  }, [reloadVersion]);
 
   const refreshOrders = () => {
     setLoading(true);
@@ -61,39 +55,31 @@ export default function LprOrderPage() {
     setReloadVersion((version) => version + 1);
   };
 
-  const handleCreated = (status: OrderStatus) => {
+  const handleCreated = (id: number) => {
     setIsCreateOpen(false);
-    setShowOrders(status === "issued");
     setSearchValue("");
-    setNotice(status === "draft" ? "Черновик успешно сформирован" : "Приказ успешно сформирован");
-    // Создание уже завершилось. Ошибка последующего GET не должна предлагать создать дубликат.
+    setNotice(null);
+    setSelectedId(id);
     refreshOrders();
   };
 
-  const changeTab = (value: string) => {
-    const nextShowOrders = value === "orders";
-    if (nextShowOrders === showOrders) return;
-    setShowOrders(nextShowOrders);
-    setLoading(true);
-    setError(null);
-    setNotice(null);
-  };
-
-  const filteredOrders = useMemo(
-    () => orders.filter((order) => order.status === activeStatus && matchesOrderNumber(order.number, searchValue)),
-    [orders, searchValue, activeStatus],
-  );
+  const filteredOrders = useMemo(() => {
+    const query = searchValue.trim().toLocaleLowerCase("ru-RU");
+    return orders.filter(order => matchesOrderNumber(order.number, query)
+      || [order.name, formatOrderDate(order.orderDate), formatOrderSemester(order.semester), formatOrderStatus(order.status)]
+        .some(value => value.toLocaleLowerCase("ru-RU").includes(query)));
+  }, [orders, searchValue]);
 
   return (
     <div className="main-container">
-      {selectedOrder && <OrderDetailsModal key={selectedOrder.id} order={selectedOrder} onClose={closeOrderDetails}
-        onSigned={(issued) => {
-          setSelectedOrder(issued); setShowOrders(true); setSearchValue("");
-          setNotice(`Приказ № ${issued.number} подписан`); refreshOrders();
+      {selectedId && <OrderDetailsModal key={selectedId} id={selectedId} onClose={closeOrderDetails}
+        onApproved={() => {
+          setNotice("Приказ одобрен. План тестирований доступен в списке рекомендуемых групп.");
+          refreshOrders();
         }} />}
       {isCreateOpen && <CreateOrderModal onClose={closeCreateModal} onSubmit={createOrder} onCreated={handleCreated} />}
       <div className={`p-block-header ${styles.header}`}>
-        <h1 className="text-bold">{showOrders ? "Приказы" : "Черновики"}</h1>
+        <h1 className="text-bold">Приказы</h1>
         <Button title={loading ? "Загрузка..." : "Обновить список"} color="btn-blue"
           disabled={loading} onClick={refreshOrders} />
         <Button
@@ -110,18 +96,10 @@ export default function LprOrderPage() {
         <MiniAlert type="error" text={error} />
       </div>}
 
-      <div className={`p-block-with-padding ${styles.tabs}`}>
-        <SegmentedToggle
-          options={ORDER_TABS}
-          value={showOrders ? "orders" : "drafts"}
-          onChange={changeTab}
-        />
-      </div>
-
       <div className="p-block-with-padding">
         <Search
-          hint="Поиск по номеру приказа"
-          label="Поиск по номеру приказа"
+          hint="Поиск по номеру, дате, семестру или статусу"
+          label="Поиск по номеру, дате, семестру или статусу"
           value={searchValue}
           onChange={setSearchValue}
           size="large"
@@ -134,14 +112,14 @@ export default function LprOrderPage() {
         <div className="p-block-with-padding text">
           {searchValue.trim()
             ? "По вашему запросу ничего не найдено"
-            : showOrders ? "Приказов пока нет" : "Черновиков пока нет"}
+            : "Приказов пока нет"}
         </div>
       ) : (
         <div className="table-wrapper">
           <Table<OrderEssentials>
             columns={orderColumns}
             data={filteredOrders}
-            onRowClick={setSelectedOrder}
+            onRowClick={(order) => setSelectedId(order.id)}
           />
         </div>
       )}

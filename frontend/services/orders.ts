@@ -5,7 +5,6 @@ export type OrderStatus = "draft" | "issued";
 export interface CreateOrderRequest {
   orderDate: string;
   semesterId: number;
-  status: OrderStatus;
   testingStartDate: string;
   testingEndDate: string;
   educationControlDepartmentHead: string;
@@ -69,7 +68,7 @@ export function formatOrderDate(value: string | null): string {
 }
 
 export function formatOrderStatus(status: OrderStatus): string {
-  return status === "draft" ? "Черновик" : "Приказ";
+  return status === "draft" ? "На проверке" : "Одобрен";
 }
 
 export function formatOrderAcademicYear(semester: OrderSemester): string {
@@ -103,7 +102,7 @@ function isCalendarDate(value: unknown): value is string {
 }
 
 function isOrder(value: unknown): value is OrderEssentials {
-  return isObject(value) && isId(value.id) && (value.status === "draft" ? value.number === null : typeof value.number === "string" && value.number.length > 0)
+  return isObject(value) && isId(value.id) && (value.number === null || typeof value.number === "string")
     && typeof value.name === "string"
     && isOrderStatus(value.status) && isCalendarDate(value.orderDate)
     && isCalendarDate(value.testingStartDate) && isCalendarDate(value.testingEndDate)
@@ -165,7 +164,7 @@ async function getErrorMessage(
   return `${fallback} (HTTP ${response.status})`;
 }
 
-export async function createOrder(data: CreateOrderRequest): Promise<void> {
+export async function createOrder(data: CreateOrderRequest): Promise<number> {
   const response = await fetch(`${API_BASE_URL}/createOrder`, {
     method: "POST",
     headers: {
@@ -179,6 +178,9 @@ export async function createOrder(data: CreateOrderRequest): Promise<void> {
       await getErrorMessage(response, "Не удалось сформировать приказ"),
     );
   }
+  const created: unknown = await response.json();
+  if (!isObject(created) || !isId(created.id)) throw new Error("Проверьте список приказов. Сервер не вернул идентификатор.");
+  return created.id;
 }
 
 export async function getOrderSemesters(signal?: AbortSignal): Promise<OrderSemester[]> {
@@ -253,13 +255,13 @@ export async function getOrderFile(id: number, signal?: AbortSignal): Promise<Bl
   return file;
 }
 
-export async function signOrder(id: number): Promise<OrderDetails> {
+export async function approveOrder(id: number): Promise<OrderDetails> {
   if (!isId(id)) throw new Error("Некорректный идентификатор приказа");
-  const response = await fetch(`${API_BASE_URL}/signOrder/${id}`, { method: "POST" });
-  if (!response.ok) throw new Error(await getErrorMessage(response, "Не удалось подписать приказ"));
+  const response = await fetch(`${API_BASE_URL}/approveOrder/${id}`, { method: "POST" });
+  if (!response.ok) throw new Error(await getErrorMessage(response, "Не удалось одобрить приказ"));
   const data: unknown = await response.json();
   if (!isOrderDetails(data) || data.id !== id || data.status !== "issued") {
-    throw new Error("Сервер вернул некорректный результат подписания. Обновите реквизиты перед повтором.");
+    throw new Error("Сервер вернул некорректный результат одобрения. Обновите реквизиты перед повтором.");
   }
   return data;
 }

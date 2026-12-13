@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import Button from "@/components/button/Button";
 import MiniAlert from "@/components/alert/MiniAlert";
 import CheckBox from "@/components/checkbox/CheckBox";
@@ -13,7 +14,6 @@ import {
   updateGroupsTesting,
   type GroupsTestingResponse,
   type StudentListFormationPeriod,
-  type TestingHistoryImportResult,
 } from "@/services/groupsTesting";
 import {
   changeTestingSelection,
@@ -22,7 +22,6 @@ import {
   type TestingSelection,
 } from "@/services/groupTestingSelection";
 import { useEffect, useMemo, useState } from "react";
-import TestingHistoryImportModal from "./TestingHistoryImportModal";
 import styles from "./page.module.css";
 
 export default function LprRecommendedGroupsPage() {
@@ -36,7 +35,6 @@ export default function LprRecommendedGroupsPage() {
   const [periodSelection, setPeriodSelection] = useState<StudentListFormationPeriod | null>(null);
   const [facultyId, setFacultyId] = useState("");
   const [directionCode, setDirectionCode] = useState("");
-  const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,11 +71,11 @@ export default function LprRecommendedGroupsPage() {
     }
   };
 
-  const handleRefresh = async (afterImport?: TestingHistoryImportResult) => {
+  const handleRefresh = async () => {
     if (busy || (changedCount > 0 && !needsReload)) return;
     setAction("refresh");
     setError(null);
-    setNotice(afterImport ? `История загружена. Добавлено: ${afterImport.added}. Уже учтено: ${afterImport.skipped}.` : null);
+    setNotice(null);
     try {
       setData(await getGroupsTesting());
       setSelection({});
@@ -152,13 +150,7 @@ export default function LprRecommendedGroupsPage() {
   const header = <>
     <div className={`p-block-header ${styles.pageHeader}`}>
       <h1 className="text-bold">Формирование списка рекомендуемых групп</h1>
-      <Button color="btn-blue" title="Загрузить предыдущие тестирования"
-        disabled={busy || changedCount > 0} onClick={() => setHistoryOpen(true)} />
     </div>
-    {historyOpen && <TestingHistoryImportModal onClose={() => setHistoryOpen(false)} onImported={result => {
-      setHistoryOpen(false);
-      void handleRefresh(result);
-    }} />}
     {notice && <div className="p-block-with-padding" role="status"><MiniAlert type="success" text={notice} /></div>}
   </>;
 
@@ -168,13 +160,8 @@ export default function LprRecommendedGroupsPage() {
         {header}
         {error && <div className="p-block-with-padding" role="alert"><MiniAlert type="error" text={error} /></div>}
         {isLoading ? <div className="p-block-with-padding text" role="status">Загрузка плана тестирований...</div> : <div className={`p-block-with-padding ${styles.start}`}>
-          <p className="text">Выполните автоматический подбор групп на текущий и два следующих семестра.</p>
-          <Button
-            title={action === "auto" ? "Выполняется подбор..." : "Выполнить автоматический подбор"}
-            color="btn-blue"
-            disabled={busy}
-            onClick={() => void handleAutoFill()}
-          />
+          <p className="text">Для запуска подбора одобрите приказ на текущий семестр.</p>
+          <Link className="btn btn-blue" href="/lpr/order">Перейти к приказам</Link>
           {error && <Button title="Повторить загрузку" color="btn-blue" disabled={busy} onClick={() => void handleRefresh()} />}
         </div>}
       </div>
@@ -232,7 +219,7 @@ export default function LprRecommendedGroupsPage() {
       <div className="p-block-with-padding">
         {programs.length === 0 ? (
           <p className="text">{data.studyPrograms.length === 0
-            ? "Нет групп, подходящих для тестирования. Проверьте форму и уровень обучения в справочнике групп."
+            ? "Нет групп, подходящих для тестирования. Проверьте уровень образования в справочнике групп."
             : "Нет групп для выбранных фильтров"}</p>
         ) : (
           <GroupsTestingTable programs={programs} semesters={data.semesters} currentSemesterId={data.currentSemesterId}
