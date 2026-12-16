@@ -14,8 +14,8 @@ const REPORT_FILTERS = `GET ${DEAN}/GetReportFilters`;
 const SCHEDULE_FILTERS = `GET ${DEAN}/GetScheduleFilters`;
 
 const STATUSES = [
-    { value: 'pending', label: 'Ожидает подписи' },
-    { value: 'signed', label: 'Подписан' },
+    { value: 'pending', label: 'Ожидает одобрения' },
+    { value: 'signed', label: 'Одобрен' },
     { value: 'rejected', label: 'Отклонён' },
 ];
 
@@ -97,7 +97,7 @@ describe('вкладка отчётов', () => {
             '221-321',
             'Базы данных',
             'Иванов И.И.',
-            'Ожидает подписи',
+            'Ожидает одобрения',
             'Не требуется',
         ]);
     });
@@ -156,7 +156,7 @@ describe('вкладка графиков', () => {
 
         expect(api.calls(SCHEDULES).map((r) => r.query)).toEqual([{ facultyId: '1' }]);
         expect(headers()).toEqual(['Период', 'Скачать', 'Действия', 'Статус']);
-        expect(rowOf('в ноябре-декабре 2026 года')).toHaveTextContent('Ожидает подписи');
+        expect(rowOf('в ноябре-декабре 2026 года')).toHaveTextContent('Ожидает одобрения');
     });
 
     it('при возврате на отчёты загружает их заново', async () => {
@@ -191,8 +191,8 @@ describe('фильтры', () => {
         expect(await openDropdown(user, 'Учебный год')).toEqual(['Все годы', '2026/2027']);
         expect(await openDropdown(user, 'Статус')).toEqual([
             'Любой статус',
-            'Ожидает подписи',
-            'Подписан',
+            'Ожидает одобрения',
+            'Одобрен',
             'Отклонён',
         ]);
     });
@@ -202,7 +202,7 @@ describe('фильтры', () => {
 
         await selectOption(user, 'Кафедра', 'Кафедра ИБ');
         await selectOption(user, 'Учебный год', '2026/2027');
-        await selectOption(user, 'Статус', 'Подписан');
+        await selectOption(user, 'Статус', 'Одобрен');
         await loaded();
         expect(api.calls(REPORTS).at(-1)?.query).toEqual({
             facultyId: '1',
@@ -247,7 +247,7 @@ describe('фильтры', () => {
                 ? late.promise
                 : json([makeReport({ groupNumber: 'отклонённая' })])
         );
-        await selectOption(user, 'Статус', 'Подписан');
+        await selectOption(user, 'Статус', 'Одобрен');
         await selectOption(user, 'Статус', 'Отклонён');
         await screen.findByRole('cell', { name: 'отклонённая' });
 
@@ -260,7 +260,7 @@ describe('фильтры', () => {
 
 describe('решение по документу', () => {
     it.each([
-        ['Одобрить', 'ApproveReport/1/approve', 'signed', 'Подписан', undefined],
+        ['Одобрить', 'ApproveReport/1/approve', 'signed', 'Одобрен', undefined],
         ['Отклонить', 'RejectReport/1/reject', 'rejected', 'Отклонён', { comment: null }],
     ] as const)('отчёт: %s', async (name, path, status, statusLabel, body) => {
         await renderReports();
@@ -279,7 +279,7 @@ describe('решение по документу', () => {
     });
 
     it.each([
-        ['Одобрить', 'ApproveSchedule/1/approve', 'signed', 'Подписан'],
+        ['Одобрить', 'ApproveSchedule/1/approve', 'signed', 'Одобрен'],
         ['Отклонить', 'RejectSchedule/1/reject', 'rejected', 'Отклонён'],
     ] as const)('график: %s', async (name, path, status, statusLabel) => {
         await renderSchedules();
@@ -317,12 +317,12 @@ describe('решение по документу', () => {
         const reload = deferred<Response>();
         api.on(REPORTS, () => reload.promise);
         api.on(`POST ${DEAN}/ApproveReport/1/approve`, () =>
-            json(makeReport({ status: 'signed', statusLabel: 'Подписан' }))
+            json(makeReport({ status: 'signed', statusLabel: 'Одобрен' }))
         );
 
         await user.click(button(rowOf('221-321'), 'Одобрить'));
 
-        await waitFor(() => expect(rowOf('221-321')).toHaveTextContent('Подписан'));
+        await waitFor(() => expect(rowOf('221-321')).toHaveTextContent('Одобрен'));
         expect(button(rowOf('221-321'), 'Одобрить')).toBeDisabled();
         expect(screen.queryByText('Загрузка…')).not.toBeInTheDocument();
         await act(async () => reload.resolve(json(reports)));
@@ -332,7 +332,7 @@ describe('решение по документу', () => {
         reports = ['А', 'Б', 'В'].map((groupNumber, i) => makeReport({ id: i + 1, groupNumber }));
         await renderReports();
         api.on(`POST ${DEAN}/ApproveReport/1/approve`, () => {
-            const signed = { ...reports[0], status: 'signed' as const, statusLabel: 'Подписан' };
+            const signed = { ...reports[0], status: 'signed' as const, statusLabel: 'Одобрен' };
             reports = [makeReport({ id: 4, groupNumber: 'Новая' }), reports[2], reports[1], signed];
             return json(signed);
         });
@@ -347,7 +347,7 @@ describe('решение по документу', () => {
         reports = ['А', 'Б'].map((groupNumber, i) => makeReport({ id: i + 1, groupNumber }));
         await renderReports();
         api.on(`POST ${DEAN}/ApproveReport/1/approve`, () => {
-            reports = [reports[1], { ...reports[0], status: 'signed', statusLabel: 'Подписан' }];
+            reports = [reports[1], { ...reports[0], status: 'signed', statusLabel: 'Одобрен' }];
             return json(reports[1]);
         });
         await user.click(button(rowOf('А'), 'Одобрить'));
@@ -369,7 +369,7 @@ describe('решение по документу', () => {
         await user.click(button(rowOf('221-321'), 'Одобрить'));
 
         expect(await screen.findByText('Отчёт уже рассмотрен')).toBeInTheDocument();
-        expect(rowOf('221-321')).toHaveTextContent('Ожидает подписи');
+        expect(rowOf('221-321')).toHaveTextContent('Ожидает одобрения');
         expect(button(rowOf('221-321'), 'Одобрить')).toBeEnabled();
         expect(api.calls(REPORTS)).toHaveLength(1);
     });
@@ -396,7 +396,7 @@ describe('решение по документу', () => {
 
         fireEvent.click(button(row, 'Одобрить'));
 
-        for (const name of ['Одобрить', 'Отклонить', 'Скачать']) {
+        for (const name of ['Одобрить', 'Отклонить', 'Скачать', 'Удалить']) {
             expect(button(row, name)).toBeDisabled();
         }
         await act(async () => response.resolve(json(makeSchedule())));
@@ -500,5 +500,70 @@ describe('скачивание', () => {
 
         expect(await screen.findByText('Файл не найден')).toBeInTheDocument();
         expect(button(rowOf('221-321'), 'Скачать')).toBeEnabled();
+    });
+});
+
+describe('удаление графика', () => {
+    const PERIOD = 'в ноябре-декабре 2026 года';
+    const DELETE = `DELETE ${DEAN}/DeleteSchedule/1`;
+    const dialog = () => screen.getByRole('dialog');
+
+    it('у отчётов преподавателей кнопки удаления нет', async () => {
+        await renderReports();
+
+        expect(screen.queryByRole('button', { name: 'Удалить' })).not.toBeInTheDocument();
+    });
+
+    it.each(['pending', 'signed', 'rejected'] as const)(
+        'график со статусом %s можно удалить',
+        async (status) => {
+            schedules = [makeSchedule({ status })];
+            await renderSchedules();
+
+            expect(button(rowOf(PERIOD), 'Удалить')).toBeEnabled();
+        }
+    );
+
+    it('спрашивает подтверждение; «Отмена» ничего не удаляет', async () => {
+        await renderSchedules();
+
+        await user.click(button(rowOf(PERIOD), 'Удалить'));
+        expect(dialog()).toHaveTextContent(`Удалить график за период «${PERIOD}»`);
+        expect(dialog()).toHaveTextContent('без возможности восстановления');
+
+        await user.click(within(dialog()).getByRole('button', { name: 'Отмена' }));
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(api.calls(DELETE)).toHaveLength(0);
+        expect(rowOf(PERIOD)).toBeInTheDocument();
+    });
+
+    it('после подтверждения удаляет график и перечитывает список', async () => {
+        schedules = [makeSchedule(), makeSchedule({ id: 2, period: 'весна' })];
+        api.on(DELETE, () => {
+            schedules = schedules.filter((doc) => doc.id !== 1);
+            return new Response(null, { status: 204 });
+        });
+        await renderSchedules();
+
+        await user.click(button(rowOf(PERIOD), 'Удалить'));
+        await user.click(within(dialog()).getByRole('button', { name: 'Удалить' }));
+
+        await waitFor(() => expect(screen.queryByRole('cell', { name: PERIOD })).not.toBeInTheDocument());
+        expect(rowOf('весна')).toBeInTheDocument();
+        expect(api.calls(DELETE)).toHaveLength(1);
+        await waitFor(() => expect(api.calls(SCHEDULES)).toHaveLength(2));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('при ошибке показывает её и оставляет строку', async () => {
+        api.on(DELETE, () => json({ error: 'График изменился' }, 409));
+        await renderSchedules();
+
+        await user.click(button(rowOf(PERIOD), 'Удалить'));
+        await user.click(within(dialog()).getByRole('button', { name: 'Удалить' }));
+
+        expect(await screen.findByText('График изменился')).toBeInTheDocument();
+        expect(button(rowOf(PERIOD), 'Удалить')).toBeEnabled();
     });
 });

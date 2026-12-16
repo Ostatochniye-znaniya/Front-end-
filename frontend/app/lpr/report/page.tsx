@@ -417,14 +417,14 @@ export default function LprReportPage() {
                 <div
                   className={styles.progressBar}
                   role="img"
-                  aria-label={`Сдано ${reportProgress.submittedReports} из ${progressExpected}, подписано ${reportProgress.signedReports}`}
+                  aria-label={`Сдано ${reportProgress.submittedReports} из ${progressExpected}, одобрено ${reportProgress.signedReports}`}
                 >
                   <div className={styles.progressSubmitted} style={{ width: `${submittedPercent}%` }} />
                   <div className={styles.progressSigned} style={{ width: `${signedPercent}%` }} />
                 </div>
                 <div className={styles.progressLegend}>
                   <span><i className={styles.submittedSwatch} />Сдано: {reportProgress.submittedReports} / {progressExpected}</span>
-                  <span><i className={styles.signedSwatch} />Подписано: {reportProgress.signedReports}</span>
+                  <span><i className={styles.signedSwatch} />Одобрено: {reportProgress.signedReports}</span>
                 </div>
                 {progressExpected === 0 && <p className={styles.progressUnavailable}>
                   Не удалось рассчитать план: на выбранном факультете нет профилей.
