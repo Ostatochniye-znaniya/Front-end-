@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, Clock, X } from "lucide-react";
 import Table, { Column } from "@/components/table/Table";
 import Pagination from "@/components/pagination/Pagination";
@@ -9,6 +9,7 @@ import CheckBox from "@/components/checkbox/CheckBox";
 import Button from "@/components/button/Button";
 import Modal from "@/components/modal/Modal";
 import Input from "@/components/input/Input";
+import TestingSlotCalendar from "@/components/testing-calendar/TestingSlotCalendar";
 import {
   approveTesting,
   getTeacherStageDeadlines,
@@ -20,16 +21,19 @@ import {
   TeacherStageDeadlines,
   TeacherTesting,
 } from "@/services/teacherWorkflow";
+import {
+  buildBusyIndex,
+  busyReasons,
+  getTeacherTestingAvailability,
+  shortName,
+  type SlotChoice,
+  type TestingAvailability,
+} from "@/services/testingAvailability";
 
 type DeliveryDraft = {
   isInPerson: boolean;
   room: string;
   lmsUrl: string;
-};
-
-type TimeDraft = {
-  date: string;
-  pairNumber: string;
 };
 
 type StageDeadlineRow = {
@@ -49,6 +53,12 @@ const PAIRS = [
   { number: 7, time: "19:20–20:50" },
 ];
 
+/** Та же сетка в формате календаря. */
+const PAIR_SLOTS = PAIRS.map(({ number, time }) => {
+  const [startsAt, endsAt] = time.split("–");
+  return { pairNumber: number, startsAt, endsAt };
+});
+
 const PAGE_SIZE = 10;
 
 function formatDate(date: string | null): string {
@@ -63,15 +73,123 @@ function formatRecommendation(item: TeacherTesting): string | null {
   return `${formatDate(item.recommendedDate)}, ${item.recommendedPair}-я пара${pair ? ` (${pair.time})` : ""}`;
 }
 
-/** Выбранное время, а пока его нет — рекомендация кафедры или начало периода. */
-function initialTimeDraft(item: TeacherTesting): TimeDraft {
-  if (item.scheduledDate) {
-    return { date: item.scheduledDate, pairNumber: String(item.scheduledPair ?? 1) };
+function formatChoice(choice: SlotChoice): string {
+  const pair = PAIRS.find(({ number }) => number === choice.pairNumber);
+  return `${formatDate(choice.date)}, ${choice.pairNumber}-я пара${pair ? ` (${pair.time})` : ""}`;
+}
+
+function scheduledPairOf(item: TeacherTesting): number | undefined {
+  return item.scheduledPair ??
+    PAIRS.find((pair) => pair.time.startsWith(item.scheduledTime?.slice(0, 5) ?? "-"))?.number;
+}
+
+/** Выбранное время, а пока его нет — рекомендация кафедры (если она в периоде). */
+function initialChoice(item: TeacherTesting): SlotChoice | null {
+  const scheduledPair = scheduledPairOf(item);
+  if (item.scheduledDate && scheduledPair) return { date: item.scheduledDate, pairNumber: scheduledPair };
+  if (item.recommendedDate && item.recommendedPair &&
+    (!item.selectionPeriodStart || item.recommendedDate >= item.selectionPeriodStart) &&
+    (!item.selectionPeriodEnd || item.recommendedDate <= item.selectionPeriodEnd)) {
+    return { date: item.recommendedDate, pairNumber: item.recommendedPair };
   }
-  return {
-    date: item.recommendedDate ?? item.selectionPeriodStart ?? "",
-    pairNumber: String(item.recommendedPair ?? 1),
-  };
+  return null;
+}
+
+/**
+ * Окно выбора даты и пары: календарь периода тестирования по приказу, где закрыты пары,
+ * занятые у назначенных преподавателей по расписанию личного кабинета и другими проверками.
+ */
+function TimePickerModal({ item, busySaving, error, onClose, onSave }: {
+  item: TeacherTesting;
+  busySaving: boolean;
+  error: string;
+  onClose: () => void;
+  onSave: (choice: SlotChoice) => void;
+}) {
+  const [choice, setChoice] = useState<SlotChoice | null>(() => initialChoice(item));
+  const [availability, setAvailability] = useState<TestingAvailability | null>(null);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getTeacherTestingAvailability(item.testingId, controller.signal)
+      .then(setAvailability)
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setLoadError(reason instanceof Error ? reason.message : "Не удалось загрузить расписание");
+        }
+      });
+    return () => controller.abort();
+  }, [item.testingId]);
+
+  const busy = useMemo(
+    () => buildBusyIndex(availability?.teachers ?? [], availability?.groupBusy ?? []),
+    [availability],
+  );
+  const periodStart = availability?.periodStart ?? item.selectionPeriodStart;
+  const periodEnd = availability?.periodEnd ?? item.selectionPeriodEnd;
+  const recommended = item.recommendedDate && item.recommendedPair
+    ? { date: item.recommendedDate, pairNumber: item.recommendedPair }
+    : null;
+  const choiceBusy = choice ? busyReasons(busy, choice.date, choice.pairNumber) : [];
+  const unchanged = choice !== null && choice.date === item.scheduledDate &&
+    choice.pairNumber === scheduledPairOf(item);
+  const ready = availability !== null || loadError !== "";
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={<>Дата и время проверки<span className="modal-subtitle">{item.groupName} · {item.disciplineName}</span></>}
+      footer={
+        <>
+          <button type="button" className="modal-cancel" onClick={onClose}>Отмена</button>
+          <Button
+            color="btn-blue"
+            disabled={!choice || unchanged || choiceBusy.length > 0 || busySaving || !ready}
+            onClick={() => choice && onSave(choice)}
+          >
+            {busySaving ? "Сохранение…" : "Сохранить"}
+          </Button>
+        </>
+      }
+    >
+      {periodStart && periodEnd ? (
+        <p className="assign-hint">
+          Период тестирования по приказу: {formatDate(periodStart)} – {formatDate(periodEnd)}.
+          Закрыты пары, в которые у назначенных преподавателей занятия по расписанию или другие проверки.
+        </p>
+      ) : (
+        <p className="modal-error">Приказ на семестр ещё не выдан: выбрать время пока нельзя.</p>
+      )}
+      {loadError && <p className="modal-error">{loadError}</p>}
+      {availability?.teachers.filter((t) => !t.scheduleLoaded).map((t) => (
+        <p key={t.teacherId} className="assign-warning">
+          Расписание {shortName(t.teacherName, `преподавателя #${t.teacherId}`)} не загружено
+          {t.scheduleError ? `: ${t.scheduleError.replace(/\.$/, "")}` : ""}. Его занятость не учтена.
+        </p>
+      ))}
+      {!ready && <p className="assign-hint">Загрузка расписания…</p>}
+      {ready && periodStart && periodEnd && (
+        <TestingSlotCalendar
+          periodStart={periodStart}
+          periodEnd={periodEnd}
+          pairs={PAIR_SLOTS}
+          busy={busy}
+          value={choice}
+          recommended={recommended}
+          onChange={setChoice}
+        />
+      )}
+      <p className="assign-hint" style={{ marginTop: 10 }}>
+        {choice ? `Выбрано: ${formatChoice(choice)}` : "Выберите день и свободную пару."}
+      </p>
+      {choiceBusy.length > 0 && (
+        <p className="modal-error">Это время занято: {choiceBusy.join("; ")}.</p>
+      )}
+      {error && <p role="alert" className="modal-error">{error}</p>}
+    </Modal>
+  );
 }
 
 function safeLmsUrl(value: string | null): string | null {
@@ -97,7 +215,7 @@ export default function TeacherDates() {
   const [items, setItems] = useState<TeacherTesting[]>([]);
   const [stageDeadlines, setStageDeadlines] = useState<TeacherStageDeadlines | null>(null);
   const [drafts, setDrafts] = useState<Record<number, DeliveryDraft>>({});
-  const [timeDrafts, setTimeDrafts] = useState<Record<number, TimeDraft>>({});
+  const [picking, setPicking] = useState<TeacherTesting | null>(null);
   const [loading, setLoading] = useState(true);
   const [deadlinesLoading, setDeadlinesLoading] = useState(true);
   const [error, setError] = useState("");
@@ -118,7 +236,6 @@ export default function TeacherDates() {
           room: item.room ?? "",
           lmsUrl: item.lmsUrl ?? "",
         }])));
-        setTimeDrafts(Object.fromEntries(rows.map((item) => [item.testingId, initialTimeDraft(item)])));
         setError("");
       })
       .catch((reason: unknown) => {
@@ -164,14 +281,7 @@ export default function TeacherDates() {
         lmsUrl: updated.lmsUrl ?? "",
       },
     }));
-    setTimeDrafts((current) => ({
-      ...current,
-      [updated.testingId]: initialTimeDraft(updated),
-    }));
   };
-
-  const timeDraftFor = (item: TeacherTesting): TimeDraft =>
-    timeDrafts[item.testingId] ?? initialTimeDraft(item);
 
   const saveDelivery = async (item: TeacherTesting) => {
     const draft = draftFor(item);
@@ -179,8 +289,7 @@ export default function TeacherDates() {
     setError("");
     setNotice("");
     try {
-      const scheduledPair = item.scheduledPair ??
-        PAIRS.find((pair) => pair.time.startsWith(item.scheduledTime?.slice(0, 5) ?? ""))?.number;
+      const scheduledPair = scheduledPairOf(item);
       if (item.scheduledDate && scheduledPair) {
         await validateTestingSchedule(item.testingId, item.scheduledDate, scheduledPair, {
           isInPerson: draft.isInPerson,
@@ -209,8 +318,7 @@ export default function TeacherDates() {
     setError("");
     setNotice("");
     try {
-      const scheduledPair = item.scheduledPair ??
-        PAIRS.find((pair) => pair.time.startsWith(item.scheduledTime?.slice(0, 5) ?? ""))?.number;
+      const scheduledPair = scheduledPairOf(item);
       if (!item.scheduledDate || !scheduledPair) {
         setError("Сначала выберите дату и пару.");
         return;
@@ -229,23 +337,19 @@ export default function TeacherDates() {
     }
   };
 
-  const saveTime = async (item: TeacherTesting) => {
-    const draft = timeDraftFor(item);
-    if (!draft.date || !draft.pairNumber) {
-      setError("Выберите дату и номер пары.");
-      return;
-    }
+  const saveTime = async (item: TeacherTesting, choice: SlotChoice) => {
     setBusyId(item.testingId);
     setError("");
     setNotice("");
     try {
-      await validateTestingSchedule(item.testingId, draft.date, Number(draft.pairNumber), {
+      await validateTestingSchedule(item.testingId, choice.date, choice.pairNumber, {
         isInPerson: item.isInPerson === true,
         room: item.isInPerson === true ? item.room : null,
         lmsUrl: item.isInPerson === false ? item.lmsUrl : null,
       });
-      const updated = await saveTestingTime(item, draft.date, Number(draft.pairNumber));
+      const updated = await saveTestingTime(item, choice.date, choice.pairNumber);
       updateItem(updated);
+      setPicking(null);
       setNotice(item.approvalStatus === "approved" && updated.approvalStatus === "pending"
         ? "Дата и время изменены. Теперь согласуйте назначение."
         : "Дата и время тестирования сохранены.");
@@ -291,51 +395,30 @@ export default function TeacherDates() {
     {
       header: "Дата и время",
       accessor: (item) => {
-        const draft = timeDraftFor(item);
         const recommendation = formatRecommendation(item);
         const canChooseTime = Boolean(item.selectionPeriodStart && item.selectionPeriodEnd) &&
           (item.approvalStatus === "approved" || item.approvalStatus === "pending");
+        const scheduledPair = scheduledPairOf(item);
         return (
           <div style={{ minWidth: 170 }}>
             {canChooseTime ? (
               <>
-                <input
-                  className="input-field"
-                  type="date"
-                  aria-label={`Дата проверки для ${item.groupName}`}
-                  min={item.selectionPeriodStart ?? undefined}
-                  max={item.selectionPeriodEnd ?? undefined}
-                  value={draft.date}
-                  onChange={(event) => setTimeDrafts((current) => ({
-                    ...current,
-                    [item.testingId]: { ...draft, date: event.target.value },
-                  }))}
-                />
-                <select
-                  className="input-field"
-                  aria-label={`Пара для ${item.groupName}`}
-                  value={draft.pairNumber}
-                  onChange={(event) => setTimeDrafts((current) => ({
-                    ...current,
-                    [item.testingId]: { ...draft, pairNumber: event.target.value },
-                  }))}
-                  style={{ marginTop: 6 }}
-                >
-                  {PAIRS.map((pair) => (
-                    <option key={pair.number} value={pair.number}>
-                      {pair.number}-я пара ({pair.time})
-                    </option>
-                  ))}
-                </select>
+                <div>{formatDate(item.scheduledDate)}</div>
+                <div className="text-blind">
+                  {item.scheduledDate && scheduledPair
+                    ? `${scheduledPair}-я пара (${PAIRS.find(({ number }) => number === scheduledPair)?.time ?? item.scheduledTime?.slice(0, 5)})`
+                    : "Время не выбрано"}
+                </div>
                 <Button
                   color="btn-blue"
-                  onClick={() => void saveTime(item)}
+                  onClick={() => {
+                    setError("");
+                    setPicking(item);
+                  }}
                   disabled={busyId === item.testingId}
                   style={{ width: "100%", boxSizing: "border-box", marginTop: 6 }}
                 >
-                  {item.approvalStatus === "approved"
-                    ? "Изменить"
-                    : item.scheduledDate ? "Сохранить" : "Выбрать"}
+                  {item.scheduledDate ? "Изменить" : "Выбрать в календаре"}
                 </Button>
               </>
             ) : (
@@ -553,7 +636,7 @@ export default function TeacherDates() {
       <p className="title text-bold">
         Согласование дат проведения проверки остаточных знаний
       </p>
-      {error && !rejecting && <p role="alert" className="modal-error">{error}</p>}
+      {error && !rejecting && !picking && <p role="alert" className="modal-error">{error}</p>}
       {notice && <p role="status" className="text">{notice}</p>}
       {loading ? (
         <p className="text text-blind">Загружаем назначения…</p>
@@ -572,6 +655,19 @@ export default function TeacherDates() {
             />
           </div>
         </>
+      )}
+      {picking && (
+        <TimePickerModal
+          key={picking.testingId}
+          item={picking}
+          busySaving={busyId === picking.testingId}
+          error={error}
+          onClose={() => {
+            setPicking(null);
+            setError("");
+          }}
+          onSave={(choice) => void saveTime(picking, choice)}
+        />
       )}
       <Modal
         open={rejecting !== null}

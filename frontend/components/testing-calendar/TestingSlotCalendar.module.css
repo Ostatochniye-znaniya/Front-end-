@@ -1,0 +1,214 @@
+.calendar {
+  width: 100%;
+  max-width: 440px;
+  margin-inline: auto;
+}
+
+.navigation {
+  display: grid;
+  grid-template-columns: 40px 1fr 40px;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.navigation strong {
+  text-transform: capitalize;
+}
+
+.navigation button,
+.day,
+.pair {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--background-main-element-c);
+  color: var(--secondary-font-c);
+  font: inherit;
+  cursor: pointer;
+}
+
+.navigation button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+}
+
+.navigation button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.weekday {
+  padding-block: 4px;
+  color: var(--secondary-lock-font-c);
+  font-size: 12px;
+  text-align: center;
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 48px;
+  padding: 4px;
+}
+
+.counter {
+  color: var(--accent-green-font-c);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.day.unavailable {
+  background: transparent;
+  color: var(--secondary-lock-font-c);
+  cursor: default;
+  opacity: 0.45;
+}
+
+.day.full {
+  background: color-mix(in srgb, var(--accent-red-c) 12%, transparent);
+}
+
+.day.full .counter {
+  color: var(--accent-red-font-c);
+}
+
+.day[aria-current="date"] {
+  text-decoration: underline;
+}
+
+.day.recommended {
+  border-color: var(--accent-orange-c);
+  border-style: dashed;
+}
+
+.day.active {
+  border-color: var(--btn-blue-c);
+}
+
+.day.selected {
+  background: var(--btn-blue-c);
+  color: #2e2e2e;
+}
+
+.day.selected .counter {
+  color: #2e2e2e;
+}
+
+.navigation button:not(:disabled):hover,
+.day:not(:disabled):hover,
+.pair:not(:disabled):hover {
+  border-color: var(--btn-blue-c);
+}
+
+.navigation button:focus-visible,
+.day:focus-visible,
+.pair:focus-visible {
+  outline: 2px solid var(--accent-blue-c);
+  outline-offset: 2px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 10px;
+  color: var(--secondary-lock-font-c);
+  font-size: 12px;
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.legendSelected {
+  background: var(--btn-blue-c);
+}
+
+.legendRecommended {
+  border: 1px dashed var(--accent-orange-c);
+}
+
+.legendFull {
+  background: color-mix(in srgb, var(--accent-red-c) 25%, transparent);
+}
+
+.pairs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.pairsTitle {
+  margin: 0 0 2px;
+  font-weight: 600;
+}
+
+.pair {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.pairName {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.pairTag {
+  padding: 1px 6px;
+  border: 1px dashed var(--accent-orange-c);
+  border-radius: 6px;
+  color: var(--accent-orange-font-c);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.pairFree {
+  color: var(--accent-green-font-c);
+  font-size: 12px;
+}
+
+.pairReasons {
+  display: flex;
+  flex-direction: column;
+  color: var(--accent-red-font-c);
+  font-size: 12px;
+}
+
+.pair.pairBusy:disabled {
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+
+.pair.pairSelected {
+  border-color: var(--btn-blue-c);
+  background: color-mix(in srgb, var(--btn-blue-c) 22%, transparent);
+}
