@@ -154,6 +154,8 @@ export default function TeacherSelection() {
     };
 
     const hasIncoming = (rows ?? []).some(r => r.kind === "incoming");
+    /** Период один на семестр: 2-й этап выданного приказа ЛПР (бэкенд подставляет его во все строки). */
+    const testingPeriod = (rows ?? []).find(r => r.periodStart && r.periodEnd) ?? null;
 
     const pairLabel = (pairNumber: number | null) => {
         const pair = pairs.find(p => p.pairNumber === pairNumber);
@@ -223,6 +225,23 @@ export default function TeacherSelection() {
                     label="Дисциплина"
                 />
             </div>
+
+            {rows && rows.length > 0 && (
+                testingPeriod ? (
+                    <p className="teacher-hint" style={{ marginBottom: 12 }}>
+                        Период тестирования по приказу ЛПР (2-й этап):{" "}
+                        <strong>
+                            {formatDate(testingPeriod.periodStart!)} – {formatDate(testingPeriod.periodEnd!)}
+                        </strong>
+                        . Рекомендации и выбор времени преподавателями — только внутри него.
+                    </p>
+                ) : (
+                    <p className="modal-error" style={{ marginBottom: 12 }}>
+                        ЛПР ещё не выдал приказ на текущий семестр — период тестирования не определён,
+                        назначать преподавателей пока нельзя.
+                    </p>
+                )
+            )}
 
             {hasIncoming && (
                 <p className="teacher-legend">

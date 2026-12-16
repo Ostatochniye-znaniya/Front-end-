@@ -2,14 +2,15 @@
  * Сервис страницы «Выбор преподавателей» (роль «Руководитель подразделения (заведующий кафедрой)»).
  *
  * Бэкенд: KnowledgeApp, TestingAssignmentController (ТЗ, пп. 2.5–2.6).
- * Зав. кафедрой задаёт период проверки, назначает преподавателей и может порекомендовать дату и пару;
- * окончательные дату и пару внутри периода выбирает преподаватель, остальные назначенные подтверждают
- * или отклоняют (TeacherWorkflow).
+ * Зав. кафедрой назначает преподавателей и может порекомендовать дату и пару; окончательные дату и пару
+ * выбирает преподаватель, остальные назначенные подтверждают или отклоняют (TeacherWorkflow).
+ * Период тестирования задаёт не кафедра, а 2-й этап выданного приказа ЛПР на текущий семестр:
+ * бэкенд отдаёт его в periodStart/periodEnd (null — приказа ещё нет, назначать нельзя).
  *
  *   GET  /csh/api/Testing/department-testings           — проверки кафедры текущего пользователя
  *   GET  /csh/api/Testing/{id}/available-teachers        — преподаватели дисциплины
- *   PUT  /csh/api/Testing/{id}/teacher-assignments       — { periodStart, periodEnd, teacherIds,
- *                                                            recommendedDate, recommendedPair }
+ *   PUT  /csh/api/Testing/{id}/teacher-assignments       — { teacherIds, recommendedDate, recommendedPair }
+ *   GET  /csh/api/Testing/{id}/availability              — занятость преподавателей (services/testingAvailability)
  *   POST /csh/api/Testing/{id}/external-request          — заявка кафедре другого факультета
  *   GET  /csh/api/Testing/pair-slots                     — сетка пар
  *
@@ -48,6 +49,7 @@ export type DepartmentTesting = {
     kind: TestingKind;
     canManage: boolean;
     externalRequestSentAt: string | null;
+    /** 2-й этап выданного приказа ЛПР на семестр; null — приказа нет. */
     periodStart: string | null;
     periodEnd: string | null;
     /** Рекомендация зав. кафедрой: дата и пара заданы либо вместе, либо никак. */
@@ -105,11 +107,9 @@ export type TimeRecommendation = {
     pairNumber: number;
 };
 
-/** Задаёт период проверки и рекомендацию (null — снять) и заменяет список назначенных преподавателей. */
+/** Задаёт рекомендацию (null — снять) и заменяет список назначенных преподавателей. */
 export async function saveTeacherAssignments(
     testingId: number,
-    periodStart: string,
-    periodEnd: string,
     teacherIds: number[],
     recommendation: TimeRecommendation | null,
 ): Promise<void> {
@@ -117,8 +117,6 @@ export async function saveTeacherAssignments(
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-            periodStart,
-            periodEnd,
             teacherIds,
             recommendedDate: recommendation?.date ?? null,
             recommendedPair: recommendation?.pairNumber ?? null,
