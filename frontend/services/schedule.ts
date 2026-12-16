@@ -8,6 +8,8 @@
  *   GET /csh/api/Semester/GetSemesters
  *   GET /csh/api/ScheduleApi/GetSchedule?facultyId={id}&semesterId={id}
  *   GET /csh/api/ScheduleApi/DownloadPdf?facultyId={id}&semesterId={id}
+ *     — PDF не скачивается пользователю, а сразу уходит в хранилище
+ *       (services/documents.ts → uploadSchedulePdf)
  *
  * В обоих фильтрах 0 означает «без фильтрации».
  */
@@ -223,11 +225,14 @@ function filenameFromResponse(response: Response, fallback: string): string {
     return plain ? plain[1] : fallback;
 }
 
-/** Запрашивает PDF с теми же фильтрами и отдаёт его браузеру на скачивание. */
-export async function downloadSchedulePdf(
+/**
+ * Формирует PDF графика на бэкенде и возвращает его файлом — пользователю он не
+ * скачивается, а сразу отправляется в хранилище (ScheduleDocument/Upload).
+ */
+export async function generateSchedulePdf(
     facultyId: number,
     semesterId: number
-): Promise<void> {
+): Promise<File> {
     const response = await fetch(
         `${SCHEDULE_PDF_URL}?facultyId=${facultyId}&semesterId=${semesterId}`
     );
@@ -236,13 +241,7 @@ export async function downloadSchedulePdf(
     }
 
     const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = objectUrl;
-    link.download = filenameFromResponse(response, 'Расписание_тестирований.pdf');
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(objectUrl);
+    return new File([blob], filenameFromResponse(response, 'Расписание_тестирований.pdf'), {
+        type: 'application/pdf',
+    });
 }

@@ -15,6 +15,7 @@ import {
     MAX_PDF_SIZE_MB,
     rejectReport,
     rejectSchedule,
+    deleteSchedule,
     setPaperReportDelivery,
     uploadReportPdf,
     uploadSchedulePdf,
@@ -110,6 +111,27 @@ describe('решения декана', () => {
         expect(await call()).toEqual({ id: 5 });
         expect(api.requests).toHaveLength(1);
         expect(api.requests[0].body).toEqual(body);
+    });
+});
+
+describe('deleteSchedule', () => {
+    it('удаляет график методом DELETE', async () => {
+        api.on(`DELETE ${DEAN}/DeleteSchedule/5`, () => new Response(null, { status: 204 }));
+
+        await expect(deleteSchedule(5)).resolves.toBeUndefined();
+        expect(api.requests).toHaveLength(1);
+    });
+
+    it.each([
+        [409, JSON.stringify({ error: 'График изменился' }), 'График изменился'],
+        [404, '', 'Не удалось удалить график (HTTP 404)'],
+    ])('ошибка %i отдаётся как DocumentApiError', async (status, body, message) => {
+        api.on(`DELETE ${DEAN}/DeleteSchedule/5`, () => text(body, status));
+
+        const error = await deleteSchedule(5).catch((e) => e);
+
+        expect(error).toBeInstanceOf(DocumentApiError);
+        expect(error).toMatchObject({ message, status });
     });
 });
 
@@ -262,7 +284,7 @@ describe('загрузка файлов', () => {
     });
 
     it.each([
-        ['ошибка бэкенда', 409, JSON.stringify({ error: 'График уже подписан' }), 'График уже подписан'],
+        ['ошибка бэкенда', 409, JSON.stringify({ error: 'График уже одобрен' }), 'График уже одобрен'],
         ['413 от nginx', 413, '<html>', 'Файл больше 20 МБ'],
         ['прочая ошибка', 500, '', 'Не удалось загрузить файл (HTTP 500)'],
         ['успех с нечитаемым телом', 200, '<html>', 'Некорректный ответ сервера'],

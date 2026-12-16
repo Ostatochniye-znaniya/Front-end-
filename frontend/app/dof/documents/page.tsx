@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Check, Clock, Download } from "lucide-react";
+import { AlertCircle, Check, Clock, Download, Trash2 } from "lucide-react";
 import Button from "@/components/button/Button";
 import Capsule from "@/components/capsule/Capsule";
 import Dropdown from "@/components/dropdown/Dropdown";
+import Modal from "@/components/modal/Modal";
 import SegmentedToggle from "@/components/toggle/SegmentedToggle";
 import {
     approveReport,
     approveSchedule,
+    deleteSchedule,
     DocumentStatus,
     downloadDeanReport,
     downloadDeanSchedule,
@@ -148,6 +150,8 @@ export default function DeanDocuments() {
     const [scheduleFilters, setScheduleFilters] = useState<ScheduleFilterOptions | null>(null);
     const [semester, setSemester] = useState(ANY_VALUE);
     const [scheduleStatus, setScheduleStatus] = useState(ANY_VALUE);
+    // График, удаление которого ждёт подтверждения
+    const [scheduleToDelete, setScheduleToDelete] = useState<ScheduleDocument | null>(null);
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -284,6 +288,19 @@ export default function DeanDocuments() {
         } finally {
             setBusyKeys((keys) => new Set([...keys].filter((item) => item !== key)));
         }
+    };
+
+    /** Удаляет график из системы (вместе с файлом в MinIO) после подтверждения. */
+    const confirmDeleteSchedule = () => {
+        const document = scheduleToDelete;
+        if (!document) return;
+        setScheduleToDelete(null);
+
+        runAction(document.id, async () => {
+            await deleteSchedule(document.id);
+            // Убираем строку сразу, не дожидаясь перечитывания списка
+            setSchedules((list) => list.filter((item) => item.id !== document.id));
+        });
     };
 
     const isEmpty = tab === "reports" ? reports.length === 0 : schedules.length === 0;
@@ -498,20 +515,38 @@ export default function DeanDocuments() {
                                         />
                                     </td>
                                     <td>
-                                        <ReviewButtons
-                                            status={document.status}
-                                            busy={isBusy(document.id)}
-                                            onApprove={() =>
-                                                runAction(document.id, () =>
-                                                    approveSchedule(document.id)
-                                                )
-                                            }
-                                            onReject={() =>
-                                                runAction(document.id, () =>
-                                                    rejectSchedule(document.id)
-                                                )
-                                            }
-                                        />
+                                        <div style={{ display: "flex", gap: "8px" }}>
+                                            <ReviewButtons
+                                                status={document.status}
+                                                busy={isBusy(document.id)}
+                                                onApprove={() =>
+                                                    runAction(document.id, () =>
+                                                        approveSchedule(document.id)
+                                                    )
+                                                }
+                                                onReject={() =>
+                                                    runAction(document.id, () =>
+                                                        rejectSchedule(document.id)
+                                                    )
+                                                }
+                                            />
+                                            <Button
+                                                color="btn-red"
+                                                onClick={() => setScheduleToDelete(document)}
+                                                disabled={isBusy(document.id)}
+                                                style={{
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    gap: "8px",
+                                                    padding: "8px 12px",
+                                                    color: "white",
+                                                    border: "none",
+                                                }}
+                                            >
+                                                <Trash2 size={18} color="white" />
+                                                <span>Удалить</span>
+                                            </Button>
+                                        </div>
                                     </td>
                                     <td>
                                         <StatusCell
@@ -525,6 +560,36 @@ export default function DeanDocuments() {
                     </table>
                 </div>
             )}
+
+            <Modal
+                open={scheduleToDelete !== null}
+                onClose={() => setScheduleToDelete(null)}
+                title="Удаление графика"
+                footer={
+                    <>
+                        <button
+                            type="button"
+                            className="modal-cancel"
+                            onClick={() => setScheduleToDelete(null)}
+                        >
+                            Отмена
+                        </button>
+                        <Button title="Удалить" color="btn-red" onClick={confirmDeleteSchedule} />
+                    </>
+                }
+            >
+                {scheduleToDelete && (
+                    <>
+                        <p className="text">
+                            Удалить график за период «{scheduleToDelete.period}» (статус:{" "}
+                            {scheduleToDelete.statusLabel.toLowerCase()})?
+                        </p>
+                        <p className="text" style={{ marginTop: "8px" }}>
+                            Файл будет удалён из хранилища без возможности восстановления.
+                        </p>
+                    </>
+                )}
+            </Modal>
         </div>
     );
 }
