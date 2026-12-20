@@ -452,9 +452,9 @@ export default function LprReportPage() {
                   <span><i className={styles.submittedSwatch} />Сдано: {reportProgress.submittedReports} / {progressExpected}</span>
                   <span><i className={styles.signedSwatch} />Подписано: {reportProgress.signedReports}</span>
                 </div>
-                {progressExpected === 0 && <p className={styles.progressUnavailable}>
-                  Не удалось рассчитать план: на выбранном факультете нет профилей.
-                </p>}
+                <p className={styles.progressUnavailable}>
+                  Утверждено групп: {reportProgress.selectedGroupCount}; план — по 2 отчёта на группу.
+                </p>
               </div>
             )}
         </section>

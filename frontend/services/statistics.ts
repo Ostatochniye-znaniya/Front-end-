@@ -12,6 +12,7 @@ export interface ReportSubmissionProgress {
   currentSemesterLabel: string;
   semesterId: number | null;
   semesterLabel: string | null;
+  selectedGroupCount: number;
   expectedReports: number;
   submittedReports: number;
   signedReports: number;
