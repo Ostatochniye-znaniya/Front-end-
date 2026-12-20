@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, Clock, Download } from "lucide-react";
+import { AlertCircle, Check, Clock, Download, Trash2 } from "lucide-react";
 import Button from "@/components/button/Button";
 import Capsule from "@/components/capsule/Capsule";
 import Dropdown from "@/components/dropdown/Dropdown";
@@ -10,7 +10,7 @@ import SegmentedToggle from "@/components/toggle/SegmentedToggle";
 import { DocumentApiError, type FilterOption } from "@/services/documents";
 import { getReportSubmissionProgress, type ReportSubmissionProgress } from "@/services/statistics";
 import {
-  createAnalyticalReport, downloadAnalyticalReport, downloadLprReport, getAnalyticalReportFilters,
+  createAnalyticalReport, deleteAnalyticalReport, downloadAnalyticalReport, downloadLprReport, getAnalyticalReportFilters,
   getAnalyticalReports, getLprReportFile, getLprReportFilters, getLprReports, reviewLprReport,
   type AnalyticalReport, type AnalyticalReportFilterOptions, type LprReport, type LprReportFilterOptions,
 } from "@/services/lprReports";
@@ -55,6 +55,9 @@ export default function LprReportPage() {
   const [summaryNotice, setSummaryNotice] = useState("");
   const [summaryCreating, setSummaryCreating] = useState(false);
   const [summaryDownloading, setSummaryDownloading] = useState<number | null>(null);
+  const [summaryDeleteTarget, setSummaryDeleteTarget] = useState<AnalyticalReport | null>(null);
+  const [summaryDeleting, setSummaryDeleting] = useState(false);
+  const [summaryDeleteError, setSummaryDeleteError] = useState("");
   const [faculty, setFaculty] = useState("");
   const [department, setDepartment] = useState("");
   const [year, setYear] = useState("");
@@ -268,6 +271,29 @@ export default function LprReportPage() {
     }
   };
 
+  const closeSummaryDelete = () => { if (!busyRef.current) setSummaryDeleteTarget(null); };
+  const deleteSummary = async () => {
+    if (!summaryDeleteTarget || busyRef.current) return;
+    const { id } = summaryDeleteTarget;
+    busyRef.current = true;
+    setSummaryDeleting(true);
+    setSummaryDeleteError("");
+    setSummaryError("");
+    setSummaryNotice("");
+    try {
+      await deleteAnalyticalReport(id);
+      setSummaryItems(previous => previous.filter(report => report.id !== id));
+      setSummaryDeleteTarget(null);
+      setSummaryNotice("Сводный отчёт и его PDF удалены.");
+      setReload(value => value + 1);
+    } catch (reason) {
+      setSummaryDeleteError(reason instanceof Error ? reason.message : "Не удалось удалить сводный отчёт");
+    } finally {
+      busyRef.current = false;
+      setSummaryDeleting(false);
+    }
+  };
+
   const visibleSummaryItems = summaryItems.filter(report =>
     `${report.fileName} ${report.period}`
       .toLocaleLowerCase("ru-RU")
@@ -467,24 +493,46 @@ export default function LprReportPage() {
           ) : (
             <div className="table-wrapper">
               <table className="table-container" style={{ width: "100%" }}>
-                <thead><tr><th>Название</th><th>Период</th><th>Сформирован</th><th>Файл</th></tr></thead>
+                <thead><tr><th>Название</th><th>Период</th><th>Сформирован</th><th>Действия</th></tr></thead>
                 <tbody>{visibleSummaryItems.map(report => (
                   <tr key={report.id}>
                     <td>{report.fileName.replace(/\.pdf$/i, "").replaceAll("_", " ")}</td>
                     <td>{report.period}</td>
                     <td>{new Date(report.createdAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}</td>
-                    <td><Button
-                      color={`btn-blue ${styles.button}`}
-                      disabled={summaryDownloading !== null}
-                      onClick={() => void downloadSummary(report)}
-                    >
-                      <Download size={16} />{summaryDownloading === report.id ? "Загрузка…" : "Скачать"}
-                    </Button></td>
+                    <td><div className={styles.actions}>
+                      <Button
+                        color={`btn-blue ${styles.button}`}
+                        disabled={summaryDownloading !== null}
+                        onClick={() => void downloadSummary(report)}
+                      >
+                        <Download size={16} />{summaryDownloading === report.id ? "Загрузка…" : "Скачать"}
+                      </Button>
+                      {!report.isImportedSource && <Button
+                        color={`btn-red ${styles.button}`}
+                        disabled={summaryDownloading === report.id}
+                        onClick={() => { setSummaryDeleteError(""); setSummaryDeleteTarget(report); }}
+                      >
+                        <Trash2 size={16} />Удалить
+                      </Button>}
+                    </div></td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
           )}
+        <Modal
+          open={summaryDeleteTarget !== null}
+          onClose={closeSummaryDelete}
+          title="Удалить сводный отчёт?"
+          footer={<>
+            <button type="button" className="modal-cancel" onClick={closeSummaryDelete} disabled={summaryDeleting}>Отмена</button>
+            <Button title={summaryDeleting ? "Удаление…" : "Удалить отчёт"} color={`btn-red ${styles.button}`}
+              disabled={summaryDeleting} onClick={() => void deleteSummary()} />
+          </>}
+        >
+          <p>Отчёт за период «{summaryDeleteTarget?.period}» будет удалён из истории вместе с PDF. Это действие нельзя отменить.</p>
+          {summaryDeleteError && <p className="modal-error" role="alert">{summaryDeleteError}</p>}
+        </Modal>
       </section>}
     </div>
   );
