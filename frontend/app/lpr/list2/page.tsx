@@ -160,7 +160,7 @@ export default function LprRecommendedGroupsPage() {
         {header}
         {error && <div className="p-block-with-padding" role="alert"><MiniAlert type="error" text={error} /></div>}
         {isLoading ? <div className="p-block-with-padding text" role="status">Загрузка плана тестирований...</div> : <div className={`p-block-with-padding ${styles.start}`}>
-          <p className="text">Для запуска подбора одобрите приказ на текущий семестр.</p>
+          <p className="text">Для запуска подбора скачайте черновик приказа на текущий семестр и выберите «Да» при переводе в проект.</p>
           <Link className="btn btn-blue" href="/lpr/order">Перейти к приказам</Link>
           {error && <Button title="Повторить загрузку" color="btn-blue" disabled={busy} onClick={() => void handleRefresh()} />}
         </div>}

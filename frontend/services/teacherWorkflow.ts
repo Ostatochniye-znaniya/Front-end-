@@ -44,7 +44,7 @@ export interface TeacherReportTask {
 export interface TeacherStageDeadlines {
   orderId: number;
   orderNumber: string | null;
-  orderDate: string;
+  orderDate: string | null;
   preparationStartDate: string;
   preparationEndDate: string;
   testingStartDate: string;

@@ -4,10 +4,10 @@ import MiniAlert from "@/components/alert/MiniAlert";
 import Modal from "@/components/modal/Modal";
 import {
   formatOrderAcademicYear, formatOrderSemester, getOrderSemesters,
-  type CreateOrderRequest, type OrderSemester,
+  createOrder, updateOrder, type OrderDetails, type OrderSemester,
 } from "@/services/orders";
 import {
-  emptyOrderForm, nextOrderFieldIndex, ORDER_FORM_DATE_RANGES, ORDER_FORM_FIELDS, ORDER_TEXT_LIMITS,
+  orderFormValues, nextOrderFieldIndex, ORDER_FORM_DATE_RANGES, ORDER_FORM_FIELDS, ORDER_TEXT_LIMITS,
   validateOrderForm, type OrderDateField, type OrderFormField,
 } from "@/services/orderForm";
 import {
@@ -21,17 +21,21 @@ const rangesByStart = new Map<OrderFormField, (typeof ORDER_FORM_DATE_RANGES)[nu
   ORDER_FORM_DATE_RANGES.map((range) => [range.start, range]),
 );
 
-export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
+export default function CreateOrderModal({ order, onClose, onSaved }: {
+  order?: OrderDetails;
   onClose: () => void;
-  onSubmit: (request: CreateOrderRequest) => Promise<number>;
-  onCreated: (id: number) => void;
+  onSaved: (id: number) => void;
 }) {
+  const isProject = order?.status === "project";
+  const [number, setNumber] = useState(isProject ? order.number ?? "" : "");
+  const [date, setDate] = useState(isProject ? order.orderDate ?? "" : "");
+  const willRegister = Boolean(isProject && number.trim() && date);
   const formId = useId();
   const hintId = useId();
   const form = useRef<HTMLFormElement>(null);
   const table = useRef<HTMLTableElement>(null);
   const submitting = useRef(false);
-  const [values, setValues] = useState(emptyOrderForm);
+  const [values, setValues] = useState(() => orderFormValues(order));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [invalidField, setInvalidField] = useState<OrderFormField | null>(null);
@@ -65,7 +69,7 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
   };
 
   useEffect(() => {
-    table.current?.querySelector<HTMLInputElement>("input")?.focus();
+    table.current?.querySelector<HTMLElement>("input, select:not(:disabled)")?.focus();
 
     // Tab в таблице обрабатывается отдельно; на кнопках окна фокус тоже не уходит на фон.
     const containFocus = (event: globalThis.KeyboardEvent) => {
@@ -108,7 +112,7 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
 
   const submitOrder = async () => {
     if (submitting.current || !canSubmit) return;
-    const result = validateOrderForm(values, semesters);
+    const result = validateOrderForm(values, semesters, order);
     if (!result.ok) {
       setError(result.message);
       setInvalidField(result.field);
@@ -120,8 +124,14 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
     setError(null);
     setInvalidField(null);
     try {
-      const id = await onSubmit(result.request);
-      onCreated(id);
+      if (order) {
+        const updated = await updateOrder(order, result.request, {
+          number: number.trim() || null, orderDate: date || null,
+        });
+        onSaved(updated.id);
+      } else {
+        onSaved(await createOrder(result.request));
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Не удалось сформировать документ");
     } finally {
@@ -152,7 +162,7 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
       },
     };
     if (field.type === "semester") return (
-      <select {...common} disabled={isSubmitting || loadingSemesters || !canSubmit}>
+      <select {...common} disabled={isProject || isSubmitting || loadingSemesters || !canSubmit}>
         <option value="">Выберите семестр</option>
         {semesters.map((semester) =>
           <option key={semester.id} value={semester.id}>
@@ -162,20 +172,20 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
     );
     return (
       <input {...common} type={field.type} maxLength={ORDER_TEXT_LIMITS[field.key]} autoComplete="off"
-        min={field.type === "date" && !["orderDate", "testingStartDate", "testingEndDate"].includes(field.key)
+        min={field.type === "date" && !["testingStartDate", "testingEndDate"].includes(field.key)
           ? values.testingStartDate || undefined : undefined}
-        max={field.type === "date" && !["orderDate", "testingStartDate", "testingEndDate"].includes(field.key)
+        max={field.type === "date" && !["testingStartDate", "testingEndDate"].includes(field.key)
           ? values.testingEndDate || undefined : undefined} />
     );
   };
 
   return (
-    <Modal open onClose={handleClose} title="Формирование приказа"
+    <Modal open onClose={handleClose} title={order ? "Редактирование приказа" : "Формирование приказа"}
       footer={
         <div className={styles.footerActions}>
           <button type="button" className="modal-cancel" disabled={isSubmitting} onClick={handleClose}>Отмена</button>
           <button type="submit" form={formId} className="btn btn-green" disabled={isSubmitting || !canSubmit}>
-            {isSubmitting ? "Сохранение..." : "Сохранить и проверить"}
+            {isSubmitting ? "Сохранение..." : willRegister ? "Сохранить и утвердить" : order ? "Сохранить изменения" : "Сохранить черновик"}
           </button>
         </div>
       }>
@@ -189,7 +199,9 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
           }
         }}>
         <p className={styles.hint} id={hintId}>
-          После сохранения проверьте сводку. Одобрить приказ можно только на текущий семестр.
+          {isProject
+            ? "После сохранения номера и даты приказ станет утверждённым. Дальнейшее редактирование будет закрыто."
+            : "После сохранения черновик можно скачать для проверки или перевести в проект."}
           <br />Tab / Shift+Tab — по полям по кругу · Ctrl+Enter — сохранить · Esc — закрыть
         </p>
         {error && <div role="alert"><MiniAlert type="error" text={error} /></div>}
@@ -208,6 +220,18 @@ export default function CreateOrderModal({ onClose, onSubmit, onCreated }: {
             <colgroup><col className={styles.labelColumn} /><col span={2} /></colgroup>
             <thead><tr><th scope="col">Параметр</th><th scope="colgroup" colSpan={2}>Значение</th></tr></thead>
             <tbody>
+              {isProject && <>
+                <tr>
+                  <th scope="row"><label htmlFor="order-number">Регистрационный номер</label></th>
+                  <td colSpan={2}><input id="order-number" name="number" maxLength={50} value={number}
+                    onChange={event => setNumber(event.target.value)} disabled={isSubmitting} /></td>
+                </tr>
+                <tr>
+                  <th scope="row"><label htmlFor="order-date">Дата регистрации</label></th>
+                  <td colSpan={2}><input id="order-date" name="orderDate" type="date" value={date}
+                    onChange={event => setDate(event.target.value)} disabled={isSubmitting} /></td>
+                </tr>
+              </>}
               {ORDER_FORM_FIELDS.map((field) => {
                 const id = `order-field-${field.key}`;
                 if (rangeEnds.has(field.key)) return null;

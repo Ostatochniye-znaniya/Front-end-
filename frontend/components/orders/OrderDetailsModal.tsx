@@ -5,7 +5,7 @@ import MiniAlert from "@/components/alert/MiniAlert";
 import Modal from "@/components/modal/Modal";
 import {
   formatOrderAcademicYear, formatOrderDate, formatOrderSemester, formatOrderStatus,
-  getOrderDetails, getOrderDownloadName, getOrderFile, approveOrder, type OrderDetails,
+  getOrderDetails, getOrderDownloadName, getOrderFile, startOrderProject, type OrderDetails,
 } from "@/services/orders";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./OrderDetailsModal.module.css";
@@ -14,23 +14,18 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   return <div><dt>{label}</dt><dd>{children ?? "—"}</dd></div>;
 }
 
-function fileSizeLabel(bytes: number): string {
-  if (bytes < 1024) return bytes + " Б";
-  const megabytes = bytes >= 1024 * 1024;
-  return (bytes / (megabytes ? 1024 * 1024 : 1024)).toLocaleString("ru-RU", { maximumFractionDigits: 1 })
-    + (megabytes ? " МБ" : " КБ");
-}
-
-export default function OrderDetailsModal({ id, onClose, onApproved }: {
+export default function OrderDetailsModal({ id, onClose, onEdit, onStarted }: {
   id: number;
   onClose: () => void;
-  onApproved?: (order: OrderDetails) => void;
+  onEdit: (order: OrderDetails) => void;
+  onStarted?: (order: OrderDetails) => void;
 }) {
   const content = useRef<HTMLDivElement>(null);
   const [details, setDetails] = useState<OrderDetails | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(true);
   const [detailsError, setDetailsError] = useState<string | null>(null);
   const [detailsAttempt, setDetailsAttempt] = useState(0);
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -72,44 +67,67 @@ export default function OrderDetailsModal({ id, onClose, onApproved }: {
     const objectUrl = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = objectUrl;
-    link.download = getOrderDownloadName(order.number ?? formatOrderDate(order.orderDate), file.type);
+    link.download = getOrderDownloadName(order);
     document.body.appendChild(link);
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
   };
 
-  const approved = details?.status === "issued";
-  const handleClose = () => { if (!busy) onClose(); };
-  const handleAction = async () => {
+  const handleClose = () => {
+    if (busy) return;
+    if (confirming) setConfirming(false);
+    else onClose();
+    setActionError(null);
+  };
+
+  const handleDownload = async (start: boolean) => {
     if (!details || busy) return;
     setBusy(true);
     setActionError(null);
     try {
-      if (approved) {
-        await download(details);
-      } else {
-        const updated = await approveOrder(id);
-        setDetails(updated);
-        onApproved?.(updated);
+      const current = start ? await startOrderProject(details) : details;
+      if (start) {
+        setDetails(current);
+        onStarted?.(current);
       }
+      setConfirming(false);
+      await download(current);
     } catch (caught) {
-      setActionError(caught instanceof Error ? caught.message : "Не удалось выполнить действие");
+      setActionError(caught instanceof Error ? caught.message : "Не удалось скачать приказ");
     } finally {
       setBusy(false);
     }
   };
 
+  if (confirming) return (
+    <Modal key="confirm" open onClose={handleClose} title="Перевести статус документа в «Проект»?"
+      footer={<div className={styles.footerActions}>
+        <button type="button" className="btn btn-blue" disabled={busy} onClick={() => void handleDownload(false)}>Нет</button>
+        <button type="button" className="btn btn-green" disabled={busy} onClick={() => void handleDownload(true)}>Да</button>
+      </div>}>
+      <div ref={content} className={styles.content} aria-busy={busy}>
+        <p>«Да» запустит подбор групп на текущий семестр и скачает проект. «Нет» скачает черновик для проверки.</p>
+        {busy && <span role="status">Подготовка документа…</span>}
+        {actionError && <div role="alert"><MiniAlert type="error" text={actionError} /></div>}
+      </div>
+    </Modal>
+  );
+
   return (
-    <Modal open onClose={handleClose} title={details?.number ? "Приказ № " + details.number : "Сводка приказа"}
+    <Modal key="details" open onClose={handleClose} title={details?.number ? "Приказ № " + details.number : "Сводка приказа"}
       footer={
         <div className={styles.footerActions}>
           {actionError && <div role="alert"><MiniAlert type="error" text={actionError} /></div>}
           <button type="button" className="modal-cancel" disabled={busy} onClick={handleClose}>Закрыть</button>
-          {details && <Button title={approved
-            ? (busy ? "Загрузка..." : "Скачать приказ")
-            : (busy ? "Одобрение..." : "Одобрить")}
-            color={approved ? "btn-blue" : "btn-green"} disabled={busy} onClick={() => void handleAction()} />}
+          {details && details.status !== "issued" &&
+            <Button title="Редактировать" color="btn-blue" disabled={busy} onClick={() => onEdit(details)} />}
+          {details && <Button title={busy ? "Загрузка…" : "Скачать DOCX"} color="btn-green"
+            disabled={busy} onClick={() => {
+              setActionError(null);
+              if (details.status === "draft") setConfirming(true);
+              else void handleDownload(false);
+            }} />}
         </div>
       }>
       <div ref={content} className={styles.content} aria-busy={detailsLoading || busy}>
@@ -121,15 +139,17 @@ export default function OrderDetailsModal({ id, onClose, onApproved }: {
           }} />
         </div>}
         {details && <>
-          <MiniAlert type={approved ? "success" : "info"} text={approved
-            ? "Приказ одобрен. Скачайте PDF для подписания и регистрации в системе документооборота вуза."
-            : "Проверьте данные. Одобрение запустит подбор групп на текущий семестр и откроет скачивание PDF."} />
+          {details.status === "project" && <MiniAlert type="info"
+            text="Для утверждения откройте «Редактировать» и сохраните номер и дату регистрации." />}
           <section className={styles.section}>
             <h3>Реквизиты документа</h3>
             <dl className={styles.summary}>
               <InfoRow label="Название">{details.name}</InfoRow>
               <InfoRow label="Статус">{formatOrderStatus(details.status)}</InfoRow>
-              <InfoRow label="Дата приказа">{formatOrderDate(details.orderDate)}</InfoRow>
+              {details.status !== "draft" && <>
+                <InfoRow label="Регистрационный номер">{details.number}</InfoRow>
+                <InfoRow label="Дата регистрации">{details.orderDate ? formatOrderDate(details.orderDate) : "—"}</InfoRow>
+              </>}
               <InfoRow label="Учебный год">{formatOrderAcademicYear(details.semester)}</InfoRow>
               <InfoRow label="Семестр">{formatOrderSemester(details.semester)}</InfoRow>
               <InfoRow label="Общий период мероприятий">{formatOrderDate(details.testingStartDate)} — {formatOrderDate(details.testingEndDate)}</InfoRow>
@@ -158,10 +178,9 @@ export default function OrderDetailsModal({ id, onClose, onApproved }: {
             </dl>
           </section>
           <section className={styles.section}>
-            <h3>Файл и создание</h3>
+            <h3>Создание приказа</h3>
             <dl className={styles.summary}>
               <InfoRow label="ID документа">{details.id}</InfoRow>
-              <InfoRow label="Размер PDF">{fileSizeLabel(details.fileSize)}</InfoRow>
               <InfoRow label="Создан">{new Date(details.createdAt).toLocaleString("ru-RU")}</InfoRow>
               <InfoRow label="Автор">{details.createdByName
                 ?? (details.createdByUserId ? "Пользователь № " + details.createdByUserId : "Не указан")}</InfoRow>

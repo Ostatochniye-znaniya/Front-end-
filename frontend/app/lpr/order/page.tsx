@@ -7,7 +7,7 @@ import OrderDetailsModal from "@/components/orders/OrderDetailsModal";
 import Search from "@/components/search/Search";
 import Table, { type Column } from "@/components/table/Table";
 import {
-  createOrder, formatOrderDate, formatOrderSemester, getOrders,
+  type OrderDetails, formatOrderDate, formatOrderSemester, getOrders,
   formatOrderStatus, type OrderEssentials,
 } from "@/services/orders";
 import { matchesOrderNumber } from "@/services/orderForm";
@@ -15,27 +15,27 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import styles from "./page.module.css";
 
 const orderColumns: Column<OrderEssentials>[] = [
-  { header: "Дата приказа", accessor: (order) => formatOrderDate(order.orderDate) },
+  { header: "Дата регистрации", accessor: (order) => order.orderDate ? formatOrderDate(order.orderDate) : "—" },
   { header: "Название", accessor: (order) => order.number ? `№ ${order.number} · ${order.name}` : order.name },
   { header: "Семестр", accessor: (order) => formatOrderSemester(order.semester) },
   { header: "Начало тестирования", accessor: (order) => formatOrderDate(order.testingStartDate) },
   { header: "Окончание тестирования", accessor: (order) => formatOrderDate(order.testingEndDate) },
   { header: "Статус", accessor: (order) => (
-    <span className={order.status === "issued" ? styles.approved : styles.pending}>{formatOrderStatus(order.status)}</span>
+    <span className={styles[order.status]}>{formatOrderStatus(order.status)}</span>
   ) },
 ];
 
 export default function LprOrderPage() {
   const [searchValue, setSearchValue] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<OrderDetails | "new" | null>(null);
   const [orders, setOrders] = useState<OrderEssentials[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reloadVersion, setReloadVersion] = useState(0);
   const closeOrderDetails = useCallback(() => setSelectedId(null), []);
-  const closeCreateModal = useCallback(() => setIsCreateOpen(false), []);
+
 
   useEffect(() => {
     const controller = new AbortController();
@@ -55,8 +55,8 @@ export default function LprOrderPage() {
     setReloadVersion((version) => version + 1);
   };
 
-  const handleCreated = (id: number) => {
-    setIsCreateOpen(false);
+  const handleSaved = (id: number) => {
+    setEditing(null);
     setSearchValue("");
     setNotice(null);
     setSelectedId(id);
@@ -72,12 +72,13 @@ export default function LprOrderPage() {
 
   return (
     <div className="main-container">
-      {selectedId && <OrderDetailsModal key={selectedId} id={selectedId} onClose={closeOrderDetails}
-        onApproved={() => {
-          setNotice("Приказ одобрен. План тестирований доступен в списке рекомендуемых групп.");
+      {selectedId && !editing && <OrderDetailsModal key={selectedId} id={selectedId} onClose={closeOrderDetails}
+        onEdit={setEditing} onStarted={() => {
+          setNotice("Проект создан. Подбор выполнен, откройте список рекомендуемых групп.");
           refreshOrders();
         }} />}
-      {isCreateOpen && <CreateOrderModal onClose={closeCreateModal} onSubmit={createOrder} onCreated={handleCreated} />}
+      {editing && <CreateOrderModal order={editing === "new" ? undefined : editing}
+        onClose={() => setEditing(null)} onSaved={handleSaved} />}
       <div className={`p-block-header ${styles.header}`}>
         <h1 className="text-bold">Приказы</h1>
         <Button title={loading ? "Загрузка..." : "Обновить список"} color="btn-blue"
@@ -85,7 +86,7 @@ export default function LprOrderPage() {
         <Button
           title="Сформировать новый приказ"
           color="btn-blue"
-          onClick={() => setIsCreateOpen(true)}
+          onClick={() => setEditing("new")}
         />
       </div>
 

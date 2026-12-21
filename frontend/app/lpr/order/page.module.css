@@ -8,24 +8,29 @@
   margin-right: auto;
 }
 
-.approved,
-.pending {
+.draft,
+.issued,
+.project {
   white-space: nowrap;
   font-weight: 600;
 }
 
-.approved {
+.issued {
   color: #16704c;
 }
 
-.pending {
+.project {
   color: #905808;
 }
 
-:global(:root.dark) .approved {
+:global(:root.dark) .issued {
   color: #87e9bd;
 }
 
-:global(:root.dark) .pending {
+:global(:root.dark) .project {
   color: #ffce90;
+}
+
+.draft {
+  color: var(--secondary-font-c);
 }
