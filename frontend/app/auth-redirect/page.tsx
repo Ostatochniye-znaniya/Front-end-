@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { setTokens, redirectToLogin, clearTokens } from "@/api/client";
 import { getUserData } from "@/services/getUserData";
 import { getUserStatus } from "@/services/getUserStatus";
+import { parseAuthCallback } from "@/services/authSession";
 
 export default function AuthRedirectPage() {
   const router = useRouter();
@@ -24,9 +25,8 @@ export default function AuthRedirectPage() {
       return match ? match[1] : null;
     };
 
-    // 1. Извлекаем токены и целевой URL
-    const access = getParam("access", fullUrl);
-    const refresh = getParam("refresh", fullUrl);
+    // 1. Извлекаем сессию входа (или токены старого потока) и целевой URL
+    const callback = parseAuthCallback(fullUrl);
     const savedRedirect = typeof window !== "undefined" ? localStorage.getItem("auth_redirect_url") : null;
     if (savedRedirect && typeof window !== "undefined") {
       localStorage.removeItem("auth_redirect_url");
@@ -37,10 +37,10 @@ export default function AuthRedirectPage() {
       savedRedirect ||
       "/csh";
 
-    if (!access || !refresh) {
-      console.error("AuthRedirect: Токены не найдены в строке:", fullUrl);
+    if (!callback.ok) {
+      console.error("AuthRedirect: вход не завершён:", callback.error);
       const timer = setTimeout(() => {
-        setError("Токены авторизации не получены. Перенаправление на страницу входа...");
+        setError(callback.error);
         setTimeout(() => {
           router.push("/login");
         }, 3000);
@@ -49,10 +49,9 @@ export default function AuthRedirectPage() {
     }
 
     hasCalled.current = true;
-    console.log("AuthRedirect: Токены успешно извлечены!");
 
-    const decodedAccess = decodeURIComponent(access);
-    const decodedRefresh = decodeURIComponent(refresh);
+    // Сессия входа одноразовая: убираем её и токены из адресной строки и истории
+    window.history.replaceState(null, "", window.location.pathname);
 
     // 2. Отправляем токены на бэкенд для создания сессии
     (async () => {
@@ -65,10 +64,7 @@ export default function AuthRedirectPage() {
             "Content-Type": "application/json",
           },
           credentials: "include",
-          body: JSON.stringify({
-            access: decodedAccess,
-            refresh: decodedRefresh,
-          }),
+          body: JSON.stringify(callback.body),
         });
 
         if (!response.ok) {
@@ -77,7 +73,7 @@ export default function AuthRedirectPage() {
         }
 
         // 3. Сохраняем сессию в куки
-        setTokens(decodedAccess, decodedRefresh);
+        setTokens();
 
         setStatusMessage("Получение данных профиля...");
 
