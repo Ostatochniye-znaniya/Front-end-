@@ -31,7 +31,7 @@ export interface ProcessItem {
   scheduledDate: string;
   scheduledTime: string;
   isLocked: boolean;
-  reportStatus: 'Не сдан' | 'Электронный сдан' | 'Бумажный сдан' | 'Подписан';
+  reportStatus: 'Не сдан' | 'Электронный сдан' | 'Бумажный сдан' | 'Одобрен';
 }
 
 export interface UserItem {

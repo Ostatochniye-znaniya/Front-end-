@@ -3,13 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import SchedulePage from '@/app/dof/schedule/page';
 import { captureDownloads, deferred, json, mockApi, mockXhr, pdf, text } from '@/tests/api';
-import { makePdf, makeSchedule, makeScheduleRow } from '@/tests/dofFixtures';
+import { makeSchedule, makeScheduleRow } from '@/tests/dofFixtures';
 import { openDropdown, rowOf, selectOption } from '@/tests/ui';
 
 const SEMESTERS = 'GET /csh/api/Semester/GetSemesters';
 const SCHEDULE = 'GET /csh/api/ScheduleApi/GetSchedule';
 const PDF = 'GET /csh/api/ScheduleApi/DownloadPdf';
 const CURRENT = 'GET /csh/api/ScheduleDocument/GetCurrent';
+const DOWNLOAD = 'GET /csh/api/ScheduleDocument/Download/1';
 
 const AUTUMN = 'год 2026, осенний семестр';
 const SPRING = 'год 2026, весенний семестр';
@@ -30,6 +31,7 @@ beforeEach(() => {
     );
     api.on(SCHEDULE, () => json([makeScheduleRow()]));
     api.on(CURRENT, () => text('null'));
+    api.on(PDF, () => pdf('attachment; filename="plan.pdf"'));
 });
 
 afterEach(() => {
@@ -47,8 +49,14 @@ async function renderWithSemester(label = AUTUMN) {
     await waitFor(() => expect(screen.queryByText('Загрузка…')).not.toBeInTheDocument());
 }
 
-const dropzone = () => screen.getByText(/Перетащите сюда PDF|Отправляем файл/).closest('div')!;
-const drop = (file: File) => fireEvent.drop(dropzone(), { dataTransfer: { files: [file] } });
+const generateButton = () =>
+    screen.getByRole('button', { name: /Сформировать PDF|Формируется…|Отправляется…/ });
+const generate = () => fireEvent.click(generateButton());
+/** Нажимает «Сформировать PDF» и ждёт, пока PDF сформирован и пошла отправка. */
+async function generateAndWaitUpload(index = 0) {
+    generate();
+    await waitFor(() => expect(xhrs).toHaveLength(index + 1));
+}
 
 const bodyRows = () => screen.getAllByRole('row').slice(1);
 const cellTexts = (row: HTMLElement) =>
@@ -234,108 +242,134 @@ describe('пагинация', () => {
     });
 });
 
-describe('скачивание PDF', () => {
-    it('скачивает график выбранного семестра и блокирует кнопку на время формирования', async () => {
+describe('формирование PDF', () => {
+    it('нет зоны перетаскивания файла', async () => {
+        await renderWithSemester();
+
+        expect(screen.queryByText(/Перетащите сюда PDF/)).not.toBeInTheDocument();
+    });
+
+    it('без выбранного семестра кнопка отключена', async () => {
+        await renderPage();
+
+        expect(generateButton()).toBeDisabled();
+        expect(
+            screen.getByText('Выберите конкретный семестр, чтобы сформировать график')
+        ).toBeInTheDocument();
+        generate();
+        expect(api.calls(PDF)).toHaveLength(0);
+    });
+
+    it('без строк графика формировать нечего', async () => {
+        api.on(SCHEDULE, () => json([]));
+        await renderWithSemester();
+
+        expect(generateButton()).toBeDisabled();
+    });
+
+    it('формирует PDF и сразу отправляет его в хранилище, а не пользователю', async () => {
         const downloads = captureDownloads();
         const response = deferred<Response>();
         api.on(PDF, () => response.promise);
         await renderWithSemester();
+        expect(
+            screen.getByText('PDF сохранится в системе и появится у декана на рассмотрении')
+        ).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Скачать PDF' }));
+        generate();
         expect(screen.getByRole('button', { name: 'Формируется…' })).toBeDisabled();
+        expect(api.calls(PDF)[0].query).toEqual({ facultyId: '1', semesterId: '2' });
 
         await act(async () => response.resolve(pdf('attachment; filename="plan.pdf"')));
-        expect(await screen.findByRole('button', { name: 'Скачать PDF' })).toBeEnabled();
-        expect(downloads).toEqual(['plan.pdf']);
-        expect(api.calls(PDF)[0].query).toEqual({ facultyId: '1', semesterId: '2' });
-    });
-
-    it('показывает ошибку, оставляя таблицу и кнопку рабочими', async () => {
-        api.on(PDF, () => json({ error: 'Нет данных для формирования отчета' }, 400));
-        await renderPage();
-
-        await user.click(screen.getByRole('button', { name: 'Скачать PDF' }));
-
-        expect(await screen.findByText('Нет данных для формирования отчета')).toBeInTheDocument();
-        expect(screen.getByRole('table')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Скачать PDF' })).toBeEnabled();
-    });
-});
-
-describe('отправка на подпись', () => {
-    it('без выбранного семестра зона отключена', async () => {
-        await renderPage();
-
-        expect(dropzone()).toHaveAttribute('aria-disabled', 'true');
-        expect(
-            screen.getByText('Выберите конкретный семестр, чтобы отправить график')
-        ).toBeInTheDocument();
-        drop(makePdf());
-        expect(xhrs).toHaveLength(0);
-    });
-
-    it('отправляет файл, показывает прогресс и статус документа', async () => {
-        await renderWithSemester();
-
-        drop(makePdf());
-        await screen.findByText('Отправляем файл…');
-        expect(dropzone()).toHaveAttribute('aria-disabled', 'true');
+        await waitFor(() => expect(xhrs).toHaveLength(1));
+        expect(screen.getByRole('button', { name: 'Отправляется…' })).toBeDisabled();
+        expect(xhrs[0].url).toBe('/csh/api/ScheduleDocument/Upload');
         expect(xhrs[0].form?.get('semesterId')).toBe('2');
+        expect((xhrs[0].form?.get('file') as File).name).toBe('plan.pdf');
 
         act(() => xhrs[0].progress(1, 2));
         expect(document.querySelector('.upload-progress-bar')).toHaveStyle({ width: '50%' });
 
         await act(async () => xhrs[0].respond(200, makeSchedule()));
         expect(await screen.findByText('график.pdf')).toBeInTheDocument();
-        expect(screen.getByText('Ожидает подписи').closest('.capsule')).toHaveClass('capsule-warning');
+        expect(screen.getByText('Ожидает одобрения').closest('.capsule')).toHaveClass('capsule-warning');
         expect(document.querySelector('.upload-progress')).toBeNull();
-        expect(dropzone()).toHaveAttribute('aria-disabled', 'false');
+        expect(generateButton()).toBeEnabled();
+        expect(downloads).toEqual([]);
     });
 
-    it('не отправляет неподходящий файл', async () => {
+    it('показывает ошибку формирования и ничего не отправляет', async () => {
+        api.on(PDF, () => json({ error: 'Нет данных для формирования отчета' }, 400));
         await renderWithSemester();
 
-        drop(makePdf('график.docx'));
+        generate();
 
-        expect(await screen.findByText('Можно загрузить только PDF-файл')).toBeInTheDocument();
+        expect(await screen.findByText('Нет данных для формирования отчета')).toBeInTheDocument();
         expect(xhrs).toHaveLength(0);
+        expect(screen.getByRole('table')).toBeInTheDocument();
+        expect(generateButton()).toBeEnabled();
     });
 
-    it('показывает ошибку бэкенда и убирает её при следующей попытке', async () => {
+    it('показывает ошибку отправки и убирает её при следующей попытке', async () => {
         await renderWithSemester();
 
-        drop(makePdf());
-        await act(async () => xhrs[0].respond(409, { error: 'График уже подписан' }));
-        expect(await screen.findByText('График уже подписан')).toBeInTheDocument();
-        expect(dropzone()).toHaveAttribute('aria-disabled', 'false');
+        await generateAndWaitUpload();
+        await act(async () => xhrs[0].respond(409, { error: 'График уже одобрен' }));
+        expect(await screen.findByText('График уже одобрен')).toBeInTheDocument();
+        expect(generateButton()).toBeEnabled();
 
-        drop(makePdf());
-        expect(screen.queryByText('График уже подписан')).not.toBeInTheDocument();
+        generate();
+        expect(screen.queryByText('График уже одобрен')).not.toBeInTheDocument();
+        await waitFor(() => expect(xhrs).toHaveLength(2));
     });
 });
 
 describe('ранее отправленный график', () => {
     it.each([
-        ['pending', 'Ожидает подписи', 'capsule-warning', 'false'],
-        ['signed', 'Подписан', 'capsule-success', 'true'],
-        ['rejected', 'Отклонён', 'capsule-danger', 'false'],
+        ['pending', 'Ожидает одобрения', 'capsule-warning', false],
+        ['signed', 'Одобрен', 'capsule-success', true],
+        ['rejected', 'Отклонён', 'capsule-danger', false],
     ] as const)('статус %s', async (status, statusLabel, capsule, disabled) => {
         api.on(CURRENT, () => json(makeSchedule({ status, statusLabel })));
         await renderWithSemester();
 
         expect((await screen.findByText(statusLabel)).closest('.capsule')).toHaveClass(capsule);
-        expect(dropzone()).toHaveAttribute('aria-disabled', disabled);
+        if (disabled) expect(generateButton()).toBeDisabled();
+        else expect(generateButton()).toBeEnabled();
     });
 
-    it('подписанный график заменить нельзя', async () => {
-        api.on(CURRENT, () => json(makeSchedule({ status: 'signed', statusLabel: 'Подписан' })));
+    it('предупреждает, что новый PDF заменит отправленный', async () => {
+        api.on(CURRENT, () => json(makeSchedule({ status: 'rejected', statusLabel: 'Отклонён' })));
         await renderWithSemester();
 
         expect(
-            await screen.findByText('График на этот семестр уже подписан деканом')
+            await screen.findByText(
+                'Новый PDF заменит отправленный ранее и снова уйдёт декану на рассмотрение'
+            )
         ).toBeInTheDocument();
-        drop(makePdf());
-        expect(xhrs).toHaveLength(0);
+    });
+
+    it('одобренный график заменить нельзя', async () => {
+        api.on(CURRENT, () => json(makeSchedule({ status: 'signed', statusLabel: 'Одобрен' })));
+        await renderWithSemester();
+
+        expect(
+            await screen.findByText('График на этот семестр уже одобрен деканом')
+        ).toBeInTheDocument();
+        generate();
+        expect(api.calls(PDF)).toHaveLength(0);
+    });
+
+    it('отправленный PDF можно скачать', async () => {
+        const downloads = captureDownloads();
+        api.on(CURRENT, () => json(makeSchedule()));
+        api.on(DOWNLOAD, () => pdf('attachment; filename="schedule.pdf"'));
+        await renderWithSemester();
+        await screen.findByText('график.pdf');
+
+        await user.click(screen.getByRole('button', { name: 'Скачать' }));
+
+        await waitFor(() => expect(downloads).toEqual(['schedule.pdf']));
     });
 
     it('показывает комментарий декана', async () => {
@@ -373,11 +407,10 @@ describe('ранее отправленный график', () => {
     });
 });
 
-describe('смена семестра во время отправки файла', () => {
+describe('смена семестра во время формирования и отправки', () => {
     async function uploadAndSwitch() {
         await renderWithSemester(AUTUMN);
-        drop(makePdf());
-        await screen.findByText('Отправляем файл…');
+        await generateAndWaitUpload();
         await selectOption(user, 'Семестр', SPRING);
         await waitFor(() => expect(screen.queryByText('Загрузка…')).not.toBeInTheDocument());
     }
@@ -395,7 +428,8 @@ describe('смена семестра во время отправки файл�
 
         act(() => xhrs[0].progress(1, 2));
 
-        expect(screen.queryByText('Отправляем файл…')).not.toBeInTheDocument();
+        expect(document.querySelector('.upload-progress')).toBeNull();
+        expect(generateButton()).toHaveTextContent('Сформировать PDF');
     });
 
     it('ошибка прежней загрузки не появляется у нового семестра', async () => {
@@ -406,9 +440,25 @@ describe('смена семестра во время отправки файл�
         expect(screen.queryByText('Хранилище недоступно')).not.toBeInTheDocument();
     });
 
+    it('PDF, сформированный для прежнего семестра, уходит в прежний семестр', async () => {
+        const response = deferred<Response>();
+        api.on(PDF, () => response.promise);
+        await renderWithSemester(AUTUMN);
+        generate();
+        await selectOption(user, 'Семестр', SPRING);
+        await waitFor(() => expect(screen.queryByText('Загрузка…')).not.toBeInTheDocument());
+        expect(generateButton()).toHaveTextContent('Сформировать PDF');
+
+        await act(async () => response.resolve(pdf()));
+        await waitFor(() => expect(xhrs).toHaveLength(1));
+
+        expect(xhrs[0].form?.get('semesterId')).toBe('2');
+        expect(generateButton()).toHaveTextContent('Сформировать PDF');
+    });
+
     it('завершение прежней загрузки не прерывает загрузку нового семестра', async () => {
         await uploadAndSwitch();
-        drop(makePdf());
+        await generateAndWaitUpload(1);
         act(() => xhrs[1].progress(1, 4));
 
         await act(async () => xhrs[0].respond(200, makeSchedule()));

@@ -30,7 +30,7 @@ export default function LprList() {
                 } else if (status.status === 'rod') {
                     router.push('/dof/statistics');
                 } else if (status.status === 'department_responsible') {
-                    router.push('/rod/statistics');
+                    router.push('/dof/statistics');
                 } else if (status.status === 'admin') {
                     router.push('/admin/processes');
                 } else if (status.status === 'guest') {

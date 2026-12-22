@@ -1,16 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Clock, Download, AlertCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Clock, Download, AlertCircle, FileUp } from "lucide-react";
 import Button from "@/components/button/Button";
 import Capsule from "@/components/capsule/Capsule";
 import Dropdown from "@/components/dropdown/Dropdown";
-import Dropzone from "@/components/dropzone/Dropzone";
 import Pagination from "@/components/pagination/Pagination";
 import {
     ALL_SEMESTERS_ID,
-    downloadSchedulePdf,
     formatSemesterPeriod,
+    generateSchedulePdf,
     getSchedule,
     getSemesters,
     Semester,
@@ -19,11 +18,10 @@ import {
 import {
     DocumentApiError,
     DocumentStatus,
+    downloadScheduleDocument,
     getCurrentScheduleDocument,
-    MAX_PDF_SIZE_MB,
     ScheduleDocument,
     uploadSchedulePdf,
-    validatePdfFile,
 } from "@/services/documents";
 
 // TODO: авторизация ещё интегрируется. Пока факультет подставлен вручную —
@@ -67,7 +65,7 @@ function renderRoom(row: ScheduleRow) {
     return "LMS";
 }
 
-export default function RodSchedule() {
+export default function DofSchedule() {
     const [semesters, setSemesters] = useState<Semester[]>([]);
     const [selectedSemester, setSelectedSemester] = useState(String(ALL_SEMESTERS_ID));
 
@@ -76,16 +74,18 @@ export default function RodSchedule() {
     const [error, setError] = useState<string | null>(null);
 
     const [currentPage, setCurrentPage] = useState(1);
-    const [pdfLoading, setPdfLoading] = useState(false);
 
     const [uploadedDocument, setUploadedDocument] = useState<ScheduleDocument | null>(null);
+    // PDF формируется на бэкенде, затем отправляется в хранилище с прогрессом
+    const [pdfGenerating, setPdfGenerating] = useState(false);
     const [uploadProgress, setUploadProgress] = useState<number | null>(null);
     const [uploadError, setUploadError] = useState<string | null>(null);
+    const [downloading, setDownloading] = useState(false);
 
     const semesterId = Number(selectedSemester);
     const isSemesterSelected = semesterId !== ALL_SEMESTERS_ID;
-    // Семестр на экране прямо сейчас: загрузка файла длится долго и за это время
-    // пользователь может переключиться на другой
+    // Семестр на экране прямо сейчас: формирование и отправка файла длятся долго
+    // и за это время пользователь может переключиться на другой
     const currentSemesterId = useRef(semesterId);
 
     // Список семестров грузим один раз
@@ -134,7 +134,7 @@ export default function RodSchedule() {
         };
     }, [semesterId]);
 
-    // Ранее отправленный на подпись график — показываем его статус под зоной загрузки
+    // Ранее отправленный на одобрение график — показываем его статус под кнопкой
     useEffect(() => {
         let cancelled = false;
 
@@ -163,6 +163,7 @@ export default function RodSchedule() {
         setSelectedSemester(value);
         setUploadedDocument(null);
         setUploadError(null);
+        setPdfGenerating(false);
         setUploadProgress(null);
     };
 
@@ -208,51 +209,68 @@ export default function RodSchedule() {
             .map((block, index) => ({ ...block, position: offset + index + 1 }));
     }, [groups, currentPage]);
 
-    const handleDownloadPdf = async () => {
-        setPdfLoading(true);
-        setError(null);
+    /**
+     * Формирует PDF графика и сразу сохраняет его в хранилище — он появляется
+     * у декана на рассмотрении. Пользователю файл не скачивается.
+     */
+    const handleGenerate = async () => {
+        const targetSemesterId = semesterId;
+        // Ход и итог показываем только у того семестра, для которого они начаты
+        const isCurrent = () => currentSemesterId.current === targetSemesterId;
+
+        setUploadError(null);
+        setPdfGenerating(true);
         try {
-            await downloadSchedulePdf(TEST_FACULTY_ID, semesterId);
+            const file = await generateSchedulePdf(TEST_FACULTY_ID, targetSemesterId);
+            if (isCurrent()) {
+                setPdfGenerating(false);
+                setUploadProgress(0);
+            }
+
+            const document = await uploadSchedulePdf(targetSemesterId, file, (percent) => {
+                if (isCurrent()) setUploadProgress(percent);
+            });
+            if (isCurrent()) setUploadedDocument(document);
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Не удалось скачать PDF");
+            if (isCurrent()) {
+                setUploadError(err instanceof Error ? err.message : "Не удалось сформировать PDF");
+            }
         } finally {
-            setPdfLoading(false);
+            if (isCurrent()) {
+                setPdfGenerating(false);
+                setUploadProgress(null);
+            }
         }
     };
 
-    const handleUpload = useCallback(
-        async (file: File) => {
-            setUploadError(null);
-
-            const validationError = validatePdfFile(file);
-            if (validationError) {
-                setUploadError(validationError);
-                return;
-            }
-
-            // Ход и итог загрузки показываем только у того семестра, для которого она начата
-            const isCurrent = () => currentSemesterId.current === semesterId;
-
-            setUploadProgress(0);
-            try {
-                const document = await uploadSchedulePdf(semesterId, file, (percent) => {
-                    if (isCurrent()) setUploadProgress(percent);
-                });
-                if (isCurrent()) setUploadedDocument(document);
-            } catch (err) {
-                if (isCurrent()) {
-                    setUploadError(err instanceof Error ? err.message : "Не удалось отправить файл");
-                }
-            } finally {
-                if (isCurrent()) setUploadProgress(null);
-            }
-        },
-        [semesterId]
-    );
+    const handleDownloadDocument = async (documentId: number) => {
+        setDownloading(true);
+        setUploadError(null);
+        try {
+            await downloadScheduleDocument(documentId);
+        } catch (err) {
+            setUploadError(err instanceof Error ? err.message : "Не удалось скачать файл");
+        } finally {
+            setDownloading(false);
+        }
+    };
 
     const isUploading = uploadProgress !== null;
-    // Подписанный график бэкенд заменить не даст — не предлагаем и отправку
+    const isBusy = pdfGenerating || isUploading;
+    // Одобренный график бэкенд заменить не даст — не предлагаем и отправку
     const isSigned = uploadedDocument?.status === "signed";
+    const hasRows = !loading && rows.length > 0;
+    const canGenerate = isSemesterSelected && hasRows && !isSigned && !isBusy;
+
+    const generateHint = !isSemesterSelected
+        ? "Выберите конкретный семестр, чтобы сформировать график"
+        : isSigned
+          ? "График на этот семестр уже одобрен деканом"
+          : !hasRows
+            ? null
+            : uploadedDocument
+              ? "Новый PDF заменит отправленный ранее и снова уйдёт декану на рассмотрение"
+              : "PDF сохранится в системе и появится у декана на рассмотрении";
 
     return (
         <div className="main-container">
@@ -359,14 +377,16 @@ export default function RodSchedule() {
             <div
                 style={{
                     display: "flex",
-                    justifyContent: "center",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: "8px",
                     marginTop: "20px",
                 }}
             >
                 <Button
                     color="btn-blue"
-                    onClick={handleDownloadPdf}
-                    disabled={pdfLoading}
+                    onClick={handleGenerate}
+                    disabled={!canGenerate}
                     style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -376,33 +396,22 @@ export default function RodSchedule() {
                         padding: "10px 16px",
                         color: "white",
                         border: "none",
-                        cursor: pdfLoading ? "default" : "pointer",
+                        cursor: canGenerate ? "pointer" : "default",
                     }}
                 >
-                    <Download size={24} color="white" />
-                    <span>{pdfLoading ? "Формируется…" : "Скачать PDF"}</span>
+                    <FileUp size={24} color="white" />
+                    <span>
+                        {pdfGenerating
+                            ? "Формируется…"
+                            : isUploading
+                              ? "Отправляется…"
+                              : "Сформировать PDF"}
+                    </span>
                 </Button>
+                {generateHint && <p className="text">{generateHint}</p>}
             </div>
 
-            <div style={{ marginTop: "20px" }}>
-                <Dropzone
-                    accept=".pdf"
-                    disabled={!isSemesterSelected || isUploading || isSigned}
-                    onFile={handleUpload}
-                    title={
-                        isUploading
-                            ? "Отправляем файл…"
-                            : "Перетащите сюда PDF графика для подписания деканом"
-                    }
-                    hint={
-                        !isSemesterSelected
-                            ? "Выберите конкретный семестр, чтобы отправить график"
-                            : isSigned
-                              ? "График на этот семестр уже подписан деканом"
-                              : `или нажмите, чтобы выбрать файл — PDF до ${MAX_PDF_SIZE_MB} МБ`
-                    }
-                />
-
+            <div style={{ marginTop: "12px" }}>
                 {isUploading && (
                     <div className="upload-progress">
                         <div
@@ -431,6 +440,22 @@ export default function RodSchedule() {
                         }}
                     >
                         <span className="text">{uploadedDocument.fileName}</span>
+                        <Button
+                            color="btn-blue"
+                            onClick={() => handleDownloadDocument(uploadedDocument.id)}
+                            disabled={downloading}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "8px",
+                                padding: "6px 10px",
+                                color: "white",
+                                border: "none",
+                            }}
+                        >
+                            <Download size={16} color="white" />
+                            <span>Скачать</span>
+                        </Button>
                         <Capsule
                             variant={STATUS_VIEW[uploadedDocument.status].variant}
                             icon={STATUS_VIEW[uploadedDocument.status].icon}

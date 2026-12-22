@@ -6,8 +6,8 @@ export const MAX_PDF_SIZE_MB = 20;
 export type DocumentStatus = 'pending' | 'signed' | 'rejected';
 
 export const DOCUMENT_STATUS_LABELS: Record<DocumentStatus, string> = {
-    pending: 'Ожидает подписи',
-    signed: 'Подписан',
+    pending: 'Ожидает одобрения',
+    signed: 'Одобрен',
     rejected: 'Отклонён',
 };
 
@@ -266,6 +266,14 @@ export function approveSchedule(documentId: number): Promise<ScheduleDocument> {
 
 export function rejectSchedule(documentId: number, comment?: string): Promise<ScheduleDocument> {
     return postJson(`/DeanDocuments/RejectSchedule/${documentId}/reject`, { comment: comment ?? null }, 'Не удалось отклонить график');
+}
+
+/** Удаляет график из системы вместе с файлом в MinIO — для пробных и ошибочных графиков. */
+export async function deleteSchedule(documentId: number): Promise<void> {
+    const response = await fetch(`${API_BASE_URL}/DeanDocuments/DeleteSchedule/${documentId}`, {
+        method: 'DELETE',
+    });
+    if (!response.ok) throw await readError(response, 'Не удалось удалить график');
 }
 
 export function uploadSchedulePdf(

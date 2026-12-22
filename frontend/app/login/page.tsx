@@ -96,7 +96,7 @@ export default function LoginPage() {
           else if (normalizedRole === "hod") target = "/hod/statistics";
           else if (normalizedRole === "lpr") target = "/lpr/statistics";
           else if (normalizedRole === "rod") target = "/dof/statistics";
-          else if (normalizedRole === "department_responsible") target = "/rod/statistics";
+          else if (normalizedRole === "department_responsible") target = "/dof/statistics";
           else if (normalizedRole === "guest") target = "/guest";
           else target = "/teacher/dates";
         }

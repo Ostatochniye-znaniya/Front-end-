@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
     ALL_SEMESTERS_ID,
-    downloadSchedulePdf,
     formatSemesterLabel,
     formatSemesterPeriod,
+    generateSchedulePdf,
     getSchedule,
     getSemesters,
 } from '@/services/schedule';
@@ -181,40 +181,38 @@ describe('getSchedule', () => {
     });
 });
 
-describe('downloadSchedulePdf', () => {
+describe('generateSchedulePdf', () => {
     it.each([
         ['имя в UTF-8', "attachment; filename=x.pdf; filename*=UTF-8''%D0%93%D1%80%D0%B0%D1%84%D0%B8%D0%BA.pdf", 'График.pdf'],
         ['имя в кавычках', 'attachment; filename="plan.pdf"', 'plan.pdf'],
         ['битая кодировка', "attachment; filename=plan.pdf; filename*=UTF-8''%E0%A4%A", 'plan.pdf'],
         ['заголовка нет', undefined, 'Расписание_тестирований.pdf'],
     ])('имя файла: %s', async (_name, header, expected) => {
-        const downloads = captureDownloads();
         api.on(PDF, () => pdf(header));
 
-        await downloadSchedulePdf(1, 2);
+        const file = await generateSchedulePdf(1, 2);
 
         expect(api.requests[0].query).toEqual({ facultyId: '1', semesterId: '2' });
-        expect(downloads).toEqual([expected]);
+        expect(file.name).toBe(expected);
     });
 
-    it('убирает за собой ссылку и blob', async () => {
-        captureDownloads();
-        const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    it('возвращает PDF файлом и ничего не скачивает пользователю', async () => {
+        const downloads = captureDownloads();
         api.on(PDF, () => pdf());
 
-        await downloadSchedulePdf(1, 2);
+        const file = await generateSchedulePdf(1, 2);
 
-        expect(document.querySelector('a')).toBeNull();
-        expect(revoke).toHaveBeenCalledWith('blob:test');
+        expect(file).toBeInstanceOf(File);
+        expect(file.type).toBe('application/pdf');
+        expect(file.size).toBe('%PDF-1.4'.length);
+        expect(downloads).toEqual([]);
     });
 
-    it('при ошибке показывает текст бэкенда и ничего не скачивает', async () => {
-        const downloads = captureDownloads();
+    it('при ошибке бросает текст бэкенда', async () => {
         api.on(PDF, () => json({ error: 'Нет данных для формирования отчета' }, 400));
 
-        await expect(downloadSchedulePdf(1, 2)).rejects.toThrow(
+        await expect(generateSchedulePdf(1, 2)).rejects.toThrow(
             'Нет данных для формирования отчета'
         );
-        expect(downloads).toEqual([]);
     });
 });
