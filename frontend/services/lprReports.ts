@@ -102,6 +102,10 @@ export async function downloadAnalyticalReport(report: AnalyticalReport): Promis
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export async function deleteAnalyticalReport(id: number): Promise<void> {
+  await request(`DeleteAnalyticalReport/${id}`, { method: "DELETE" });
+}
+
 export async function reviewLprReport(report: LprReport, approved: boolean, comment?: string): Promise<LprReport> {
   return (await request(`${approved ? "Approve" : "Reject"}/${report.id}`, {
     method: "POST",
