@@ -1,11 +1,9 @@
 const API_BASE_URL = "/csh/api";
 
-export type OrderStatus = "draft" | "issued";
+export type OrderStatus = "draft" | "project" | "issued";
 
 export interface CreateOrderRequest {
-  orderDate: string;
   semesterId: number;
-  status: OrderStatus;
   testingStartDate: string;
   testingEndDate: string;
   educationControlDepartmentHead: string;
@@ -36,7 +34,7 @@ export interface OrderEssentials {
   number: string | null;
   name: string;
   status: OrderStatus;
-  orderDate: string;
+  orderDate: string | null;
   testingStartDate: string;
   testingEndDate: string;
   semester: OrderSemester;
@@ -58,6 +56,7 @@ export interface OrderDetails extends OrderEssentials {
   surveyStartDate: string | null;
   surveyEndDate: string | null;
   onlineSeminarDate: string | null;
+  version: string;
   fileSize: number;
   createdAt: string;
   createdByUserId: number | null;
@@ -69,7 +68,7 @@ export function formatOrderDate(value: string | null): string {
 }
 
 export function formatOrderStatus(status: OrderStatus): string {
-  return status === "draft" ? "Черновик" : "Приказ";
+  return { draft: "Черновик", project: "Проект", issued: "Утверждён" }[status];
 }
 
 export function formatOrderAcademicYear(semester: OrderSemester): string {
@@ -93,7 +92,7 @@ function isSemester(value: unknown): value is OrderSemester {
 }
 
 function isOrderStatus(value: unknown): value is OrderStatus {
-  return value === "draft" || value === "issued";
+  return value === "draft" || value === "project" || value === "issued";
 }
 
 function isCalendarDate(value: unknown): value is string {
@@ -103,9 +102,9 @@ function isCalendarDate(value: unknown): value is string {
 }
 
 function isOrder(value: unknown): value is OrderEssentials {
-  return isObject(value) && isId(value.id) && (value.status === "draft" ? value.number === null : typeof value.number === "string" && value.number.length > 0)
+  return isObject(value) && isId(value.id) && (value.number === null || typeof value.number === "string")
     && typeof value.name === "string"
-    && isOrderStatus(value.status) && isCalendarDate(value.orderDate)
+    && isOrderStatus(value.status) && (value.orderDate === null || isCalendarDate(value.orderDate))
     && isCalendarDate(value.testingStartDate) && isCalendarDate(value.testingEndDate)
     && value.testingEndDate >= value.testingStartDate && isSemester(value.semester);
 }
@@ -123,24 +122,17 @@ function isOrderDetails(value: unknown): value is OrderDetails {
     && (value.testingStageStartDate === null || isCalendarDate(value.testingStageStartDate))
     && (value.testingStageEndDate === null || isCalendarDate(value.testingStageEndDate))
     && (value.onlineSeminarDate === null || isCalendarDate(value.onlineSeminarDate))
+    && typeof value.version === "string" && value.version.length > 0
     && typeof value.fileSize === "number" && Number.isSafeInteger(value.fileSize) && value.fileSize >= 0
     && typeof value.createdAt === "string" && !Number.isNaN(Date.parse(value.createdAt))
     && (value.createdByUserId === null || isId(value.createdByUserId))
     && (value.createdByName === null || typeof value.createdByName === "string");
 }
 
-export function getOrderDownloadName(number: string | null, contentType: string): string {
-  const extensions: Record<string, string> = {
-    "application/pdf": ".pdf",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
-    "application/msword": ".doc",
-    "application/rtf": ".rtf",
-    "text/rtf": ".rtf",
-    "application/zip": ".zip",
-  };
-  const safeNumber = (number ?? "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim();
-  const mime = contentType.split(";")[0].trim().toLowerCase();
-  return `Приказ-${safeNumber || "без-номера"}${extensions[mime] ?? ""}`;
+export function getOrderDownloadName(order: OrderDetails): string {
+  const name = order.number || formatOrderSemester(order.semester);
+  const safeName = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim();
+  return `Приказ-${safeName}-${order.id}.docx`;
 }
 
 async function getErrorMessage(
@@ -165,7 +157,7 @@ async function getErrorMessage(
   return `${fallback} (HTTP ${response.status})`;
 }
 
-export async function createOrder(data: CreateOrderRequest): Promise<void> {
+export async function createOrder(data: CreateOrderRequest): Promise<number> {
   const response = await fetch(`${API_BASE_URL}/createOrder`, {
     method: "POST",
     headers: {
@@ -179,6 +171,9 @@ export async function createOrder(data: CreateOrderRequest): Promise<void> {
       await getErrorMessage(response, "Не удалось сформировать приказ"),
     );
   }
+  const created: unknown = await response.json();
+  if (!isObject(created) || !isId(created.id)) throw new Error("Проверьте список приказов. Сервер не вернул идентификатор.");
+  return created.id;
 }
 
 export async function getOrderSemesters(signal?: AbortSignal): Promise<OrderSemester[]> {
@@ -247,19 +242,33 @@ export async function getOrderFile(id: number, signal?: AbortSignal): Promise<Bl
   }
 
   const file = await response.blob();
-  if (file.type.split(";")[0].trim().toLowerCase() !== "application/pdf" || file.size === 0) {
-    throw new Error("Сервер вернул некорректный PDF приказа");
+  if (file.type.split(";")[0].trim().toLowerCase() !== "application/vnd.openxmlformats-officedocument.wordprocessingml.document" || file.size === 0) {
+    throw new Error("Сервер вернул некорректный DOCX приказа");
   }
   return file;
 }
 
-export async function signOrder(id: number): Promise<OrderDetails> {
-  if (!isId(id)) throw new Error("Некорректный идентификатор приказа");
-  const response = await fetch(`${API_BASE_URL}/signOrder/${id}`, { method: "POST" });
-  if (!response.ok) throw new Error(await getErrorMessage(response, "Не удалось подписать приказ"));
+export interface Registration {
+  number: string | null;
+  orderDate: string | null;
+}
+
+export async function updateOrder(order: OrderDetails, fields: CreateOrderRequest, registration: Registration) {
+  return saveChanges(order, "updateOrder", { ...fields, ...registration });
+}
+
+export async function startOrderProject(order: OrderDetails) {
+  return saveChanges(order, "startOrderProject", {});
+}
+
+async function saveChanges(order: OrderDetails, action: "updateOrder" | "startOrderProject", fields: object) {
+  const response = await fetch(`${API_BASE_URL}/${action}/${order.id}`, {
+    method: action === "updateOrder" ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...fields, version: order.version }),
+  });
+  if (!response.ok) throw new Error(await getErrorMessage(response, "Не удалось изменить приказ"));
   const data: unknown = await response.json();
-  if (!isOrderDetails(data) || data.id !== id || data.status !== "issued") {
-    throw new Error("Сервер вернул некорректный результат подписания. Обновите реквизиты перед повтором.");
-  }
+  if (!isOrderDetails(data) || data.id !== order.id) throw new Error("Проверьте изменения в списке приказов.");
   return data;
 }

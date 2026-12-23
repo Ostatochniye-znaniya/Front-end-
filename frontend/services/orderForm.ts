@@ -1,12 +1,11 @@
-import type { CreateOrderRequest, OrderSemester } from "./orders";
+import type { CreateOrderRequest, OrderDetails, OrderSemester } from "./orders";
 
-type OrderFormRequest = Omit<CreateOrderRequest, "status">;
+type OrderFormRequest = CreateOrderRequest;
 export type OrderFormValues = { [Key in Exclude<keyof OrderFormRequest, "requiresPaperReports">]: string }
   & { requiresPaperReports: boolean };
 export type OrderFormField = keyof OrderFormValues;
 
 export const ORDER_FORM_FIELDS = [
-  { key: "orderDate", label: "Дата приказа", type: "date" },
   { key: "semesterId", label: "Семестр проведения проверки", type: "semester" },
   { key: "testingStartDate", label: "Общий период мероприятий: начало", type: "date" },
   { key: "testingEndDate", label: "Общий период мероприятий: окончание", type: "date" },
@@ -39,7 +38,17 @@ export const ORDER_TEXT_LIMITS: Partial<Record<OrderFormField, number>> = {
   educationalMethodicalCenterHead: 200,
 };
 
-export function emptyOrderForm(): OrderFormValues {
+export function orderFormValues(order?: OrderDetails): OrderFormValues {
+  if (order) {
+    return {
+      ...Object.fromEntries(ORDER_FORM_FIELDS.map(({ key }) =>
+        [key, key === "semesterId" ? String(order.semester.id) : order[key] ?? ""])),
+      requiresPaperReports: order.requiresPaperReports,
+      surveyStartDate: order.surveyStartDate ?? "",
+      surveyEndDate: order.surveyEndDate ?? "",
+      surveySummaryDeadline: order.surveySummaryDeadline,
+    } as OrderFormValues;
+  }
   return {
     ...Object.fromEntries(ORDER_FORM_FIELDS.map(({ key }) => [key, ""])),
     requiresPaperReports: false, surveyStartDate: "", surveyEndDate: "", surveySummaryDeadline: "",
@@ -67,12 +76,23 @@ function isCalendarDate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-export function validateOrderForm(values: OrderFormValues, semesters: readonly OrderSemester[]): OrderFormValidation {
+export function validateOrderForm(values: OrderFormValues, semesters: readonly OrderSemester[], order?: OrderDetails): OrderFormValidation {
   // Обязательные реквизиты старого API заполняются датами видимых этапов.
   const trimmed = {
-    ...values, surveyStartDate: values.testingStageStartDate,
-    surveyEndDate: values.testingStageEndDate, surveySummaryDeadline: values.inspectionSummaryDeadline
+    ...values,
+    surveyStartDate: values.testingStageStartDate,
+    surveyEndDate: values.testingStageEndDate,
+    surveySummaryDeadline: values.inspectionSummaryDeadline,
   };
+  // При регистрации сохраняем отдельные сроки анкетирования старых приказов.
+  if (order?.surveyStartDate && order.surveyEndDate
+    && order.testingStartDate === values.testingStartDate && order.testingEndDate === values.testingEndDate
+    && order.testingStageStartDate === values.testingStageStartDate && order.testingStageEndDate === values.testingStageEndDate
+    && order.inspectionSummaryDeadline === values.inspectionSummaryDeadline) {
+    trimmed.surveyStartDate = order.surveyStartDate;
+    trimmed.surveyEndDate = order.surveyEndDate;
+    trimmed.surveySummaryDeadline = order.surveySummaryDeadline;
+  }
   for (const field of ORDER_FORM_FIELDS) {
     if (field.type === "checkbox" || (field.key === "paperReportDeadline" && !values.requiresPaperReports)) continue;
     const value = values[field.key].trim();
@@ -94,7 +114,7 @@ export function validateOrderForm(values: OrderFormValues, semesters: readonly O
     return { ok: false, field: "testingEndDate", message: "Окончание общего периода раньше его начала" };
   }
   for (const field of ORDER_FORM_FIELDS) {
-    if (field.type !== "date" || field.key === "orderDate" || field.key === "testingStartDate" || field.key === "testingEndDate"
+    if (field.type !== "date" || field.key === "testingStartDate" || field.key === "testingEndDate"
       || (field.key === "paperReportDeadline" && !values.requiresPaperReports)) continue;
     if (trimmed[field.key] < trimmed.testingStartDate || trimmed[field.key] > trimmed.testingEndDate) {
       return { ok: false, field: field.key, message: `«${field.label}» должно входить в общий период мероприятий` };

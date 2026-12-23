@@ -8,7 +8,29 @@
   margin-right: auto;
 }
 
-.tabs {
-  display: flex;
-  justify-content: center;
+.draft,
+.issued,
+.project {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.issued {
+  color: #16704c;
+}
+
+.project {
+  color: #905808;
+}
+
+:global(:root.dark) .issued {
+  color: #87e9bd;
+}
+
+:global(:root.dark) .project {
+  color: #ffce90;
+}
+
+.draft {
+  color: var(--secondary-font-c);
 }
