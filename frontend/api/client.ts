@@ -8,6 +8,7 @@ import {
   clearSessionCookie,
   isSessionActive,
 } from '@/services/userCookie';
+import { createLoginState } from '@/services/authSession';
 
 const REDIRECT_KEY = 'auth_redirect_url';
 let isRefreshing = false;
@@ -149,7 +150,9 @@ export const redirectToLogin = (_router?: { push: (path: string) => void } | nul
   const returnUrl = encodeURIComponent(
     `${window.location.origin}/csh/auth-redirect?return_url=${encodeURIComponent(effectiveReturnUrl)}`
   );
-  const target = `${NEXT_PUBLIC_ADMIN_AUTH_BASE}/auth?service_name=${NEXT_PUBLIC_SERVICE_NAME}&return_url=${returnUrl}`;
+  // state возвращается вместе с auth_session_id и сверяется на /auth-redirect
+  const state = createLoginState();
+  const target = `${NEXT_PUBLIC_ADMIN_AUTH_BASE}/auth?service_name=${encodeURIComponent(NEXT_PUBLIC_SERVICE_NAME)}&return_url=${returnUrl}&state=${state}`;
 
   console.log("Redirecting to external auth:", target);
   window.location.replace(target);
